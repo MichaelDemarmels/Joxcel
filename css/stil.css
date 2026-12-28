@@ -1,0 +1,8 @@
+/* ==================================================================
+   stil.css: eigene Ergänzungen zu Bootstrap
+
+   Im Moment absichtlich ohne Regeln: Das ganze Aussehen kommt aus
+   lib/bootstrap.min.css. Brauchen wir später etwas, das Bootstrap
+   nicht bietet, kommt es hierher und nie in die Bootstrap-Datei.
+   So lässt sich Bootstrap jederzeit durch eine neue Version ersetzen.
+   ================================================================== */

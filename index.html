@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<!-- Die Zeile oben sagt dem Browser: "Das ist modernes HTML." Sie steht immer ganz am Anfang. -->
+
+<!-- lang="de-CH": Sprache der Seite. Hilft bei Silbentrennung, Übersetzung und Vorlesen. -->
+<html lang="de-CH">
+
+<!-- ============================================================
+     HEAD: Angaben ÜBER die Seite. Davon ist auf der Seite selbst nichts zu sehen.
+     ============================================================ -->
+<head>
+  <!-- Zeichensatz. Ohne diese Zeile könnten Umlaute falsch erscheinen (Ã¼ statt ü). -->
+  <meta charset="utf-8">
+
+  <!-- Wichtig fürs Handy: Die Seite soll so breit sein wie der Bildschirm. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Text im Browser-Tab -->
+  <title>Joxcel</title>
+
+  <!-- Steckbrief der App: Name, Symbol, Startseite. Damit lässt sich die Seite
+       auf dem Handy installieren.
+       Öffnest du index.html per Doppelklick, meldet F12 dazu einen Fehler, weil
+       Browser diese Datei nur von einem Webserver laden. Das ist harmlos. -->
+  <link rel="manifest" href="manifest.json">
+
+  <!-- Symbol im Browser-Tab -->
+  <link rel="icon" href="icons/icon-192.png">
+
+  <!-- Farbe der Statusleiste auf dem Handy, gleich wie die Kopfzeile -->
+  <meta name="theme-color" content="#f8f9fa">
+
+  <!-- Zuerst Bootstrap: eine fertige CSS-Datei mit Hunderten von Klassen.
+       Diese Datei ändern wir nie. -->
+  <link rel="stylesheet" href="lib/bootstrap.min.css">
+
+  <!-- Danach unsere eigene Datei, im Moment noch ohne Regeln.
+       Die Reihenfolge zählt: Bei gleich starken Regeln gewinnt die spätere. -->
+  <link rel="stylesheet" href="css/stil.css">
+</head>
+
+<!-- ============================================================
+     BODY: Alles, was man auf der Seite sieht.
+
+     Die Gestaltung steckt jetzt in den class-Namen. Ein Element kann mehrere
+     Klassen haben, getrennt durch Leerzeichen; jede bringt etwas mit.
+     ============================================================ -->
+<body>
+
+  <!-- KOPFZEILE
+       navbar             fertige Kopfzeile von Bootstrap
+       sticky-top         bleibt beim Scrollen oben stehen
+       bg-body-tertiary   hellgrauer Hintergrund (bg = background)
+       border-bottom      feine Linie am unteren Rand -->
+  <header class="navbar sticky-top bg-body-tertiary border-bottom">
+
+    <!-- container-fluid: Behälter über die ganze Breite
+         px-3: Innenabstand links und rechts, Stufe 3 (= 1rem), gleich wie bei den Läufen -->
+    <div class="container-fluid px-3">
+
+      <!-- navbar-brand: Schrift für den Namen der App
+           mb-0: kein Abstand nach unten (m = margin, b = bottom, 0 = keiner) -->
+      <h1 class="navbar-brand mb-0">Joxcel</h1>
+    </div>
+  </header>
+
+  <!-- <main> ist der Hauptinhalt. Pro Seite gibt es nur einen. -->
+  <main>
+
+    <!-- MELDUNG: für "Wird geladen" und Fehler. Text und Farbe setzt JavaScript.
+         alert: Meldungskasten von Bootstrap · m-3: 1rem Abstand auf allen Seiten
+         role="status": Vorleseprogramme lesen neue Meldungen vor -->
+    <p id="meldung" class="alert-secondary m-3" role="status" hidden></p>
+
+    <!-- ANMELDUNG
+         p-3: 1rem Innenabstand auf allen Seiten
+         Ein <form> hat einen Vorteil: Auch die Enter-Taste schickt es ab. -->
+    <form id="anmeldung" class="p-3" hidden>
+
+      <!-- mb-3: 1rem Abstand nach unten -->
+      <div class="mb-3">
+        <!-- for="email" verbindet die Beschriftung mit dem Feld id="email":
+             Ein Tipp auf die Beschriftung setzt den Cursor ins Feld. -->
+        <label for="email" class="form-label">E-Mail</label>
+
+        <!-- form-control: Eingabefeld von Bootstrap, volle Breite
+             type="email": Das Handy zeigt eine Tastatur mit @
+             autocomplete: Der Passwortmanager weiss, was hierher gehört
+             required: Leer lässt sich das Formular nicht abschicken -->
+        <input id="email" type="email" class="form-control" autocomplete="username" required>
+      </div>
+
+      <div class="mb-3">
+        <label for="passwort" class="form-label">Passwort</label>
+        <input id="passwort" type="password" class="form-control" autocomplete="current-password" required>
+      </div>
+
+      <!-- btn: Knopf · btn-secondary: grau · w-100: volle Breite (width: 100%) -->
+      <button id="anmelden" type="submit" class="btn btn-secondary w-100">Anmelden</button>
+    </form>
+
+    <!-- LISTE: hier absichtlich leer. JavaScript füllt sie mit den Läufen.
+         list-group         fertige Liste von Bootstrap, mit Trennlinien
+         list-group-flush   ohne Aussenrahmen und runde Ecken, bis an den Seitenrand
+         id="liste"         eindeutiger Name, über den JavaScript die Liste findet -->
+    <ul id="liste" class="list-group list-group-flush"></ul>
+
+  </main>
+
+  <!-- ============================================================
+       VORLAGE für einen Lauf
+       Der Browser zeigt den Inhalt von <template> nicht an. JavaScript kopiert ihn
+       für jeden Lauf einmal, füllt die Kopie aus und hängt sie an die Liste oben.
+
+       data-feld="..." markiert die Stellen, die JavaScript ausfüllt. Den Namen haben
+       wir selbst gewählt (alles mit data- am Anfang ist frei). So bleibt getrennt:
+       class = Aussehen, data-feld = Inhalt.
+       ============================================================ -->
+  <template id="vorlage-lauf">
+    <li class="list-group-item">
+
+      <!-- Obere Zeile: links die Strecke, rechts die Endzeit.
+           d-flex                    Inhalt nebeneinander (display: flex)
+           justify-content-between   eines ganz links, das andere ganz rechts
+           align-items-baseline      Strecke und Endzeit stehen auf derselben Schriftlinie
+           gap-3                     mindestens 1rem Platz dazwischen -->
+      <div class="d-flex justify-content-between align-items-baseline gap-3">
+
+        <!-- h6: sieht aus wie eine kleine Überschrift, bleibt inhaltlich aber eine <h2>.
+             mb-1: kleiner Abstand nach unten -->
+        <h2 class="h6 mb-1" data-feld="strecke"></h2>
+
+        <!-- fw-semibold: halbfett (fw = font-weight) -->
+        <span class="fw-semibold" data-feld="dauer"></span>
+      </div>
+
+      <!-- Zweite Zeile: Datum, Startzeit, Wetter, Temperatur, Zwischenzeit.
+           small: etwas kleinere Schrift
+           text-body-secondary: grauer Text für Nebensächliches -->
+      <p class="mb-0 small text-body-secondary" data-feld="details"></p>
+
+      <!-- Dritte Zeile: Bemerkung. Ohne Bemerkung entfernt JavaScript diese Zeile. -->
+      <p class="mb-0 small text-body-secondary" data-feld="sonstiges"></p>
+    </li>
+  </template>
+
+  <!-- JavaScript. Es steht am Schluss, damit Liste und Vorlage schon vorhanden
+       sind, wenn es startet: Der Browser liest von oben nach unten.
+       Auch hier zählt die Reihenfolge, denn app.js braucht die beiden anderen:
+         1. supabase.js   fertige Bibliothek von Supabase, ändern wir nie
+         2. konfig.js     Adresse und Schlüssel deines Projekts
+         3. app.js        unser eigener Code -->
+  <script src="lib/supabase.js"></script>
+  <script src="js/konfig.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
