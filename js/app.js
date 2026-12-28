@@ -7,7 +7,8 @@
 //   3. Anzeigen     Vorlage kopieren, ausfüllen, in die Liste hängen
 //   4. Laden        Läufe aus Supabase holen
 //   5. Anmelden     das Anmeldeformular
-//   6. Start        hier geht es los
+//   6. Bearbeiten   Sperre holen und freigeben
+//   7. Start        hier geht es los
 //
 // 'use strict' macht den Browser strenger: Ein vertippter Variablenname
 // gibt dann eine Fehlermeldung, statt still eine neue Variable anzulegen.
@@ -143,6 +144,7 @@ function melden(text, art = 'secondary') {
 // das ! davor kehrt den Wert um.
 function ansichtZeigen(angemeldet) {
   document.querySelector('#anmeldung').hidden = angemeldet;
+  document.querySelector('#bearbeiten').hidden = !angemeldet;
   liste.hidden = !angemeldet;
 }
 
@@ -186,6 +188,7 @@ async function laeufeHolen() {
 }
 
 // Holt die Läufe und zeigt sie an. Geht etwas schief, erscheint eine Meldung.
+// Die Antwort ist true (hat geklappt) oder false (Fehler).
 async function laden() {
   melden('Läufe werden geladen ...');
   try {
@@ -198,8 +201,10 @@ async function laden() {
     } else {
       melden('');
     }
+    return true;
   } catch (fehler) {
     melden(fehlerText(fehler), 'secondary');
+    return false;
   }
 }
 
@@ -211,7 +216,10 @@ function fehlerText(fehler) {
     return 'E-Mail oder Passwort stimmt nicht.';
   }
   if (fehler.code === '42501') {   // Code von Postgres für "keine Berechtigung"
-    return 'Kein Zugriff auf die Tabelle. Wurde 01_lesen.sql ausgeführt?';
+    return 'Kein Zugriff auf die Tabelle. Wurden die Dateien im Ordner sql ausgeführt?';
+  }
+  if (fehler.code === 'PGRST202') {   // Code von Supabase für "Funktion nicht gefunden"
+    return 'Die Sperre ist in Supabase noch nicht eingerichtet. Wurde 02_sperre.sql ausgeführt?';
   }
   if (fehler.message.includes('fetch')) {   // fetch = Anfrage ins Internet
     return 'Keine Verbindung zu Supabase. Bitte Internet und die Adresse in konfig.js prüfen.';
@@ -254,7 +262,84 @@ document.querySelector('#anmeldung').addEventListener('submit', async (ereignis)
 
 
 // ------------------------------------------------------------------
-// 6. START
+// 6. BEARBEITEN
+// Calc und App teilen sich eine Sperre: die Tabelle sperre mit einer einzigen
+// Zeile. Nur wer dort eingetragen ist, darf ändern. Calc trägt sich als 'pc' ein,
+// die App als 'android'. Nach 2 Stunden gilt eine Sperre als abgelaufen.
+//
+// db.rpc('name') ruft eine Funktion auf, die IN der Datenbank liegt.
+// Unsere zwei Funktionen stehen in sql/02_sperre.sql.
+// ------------------------------------------------------------------
+
+// Merkt sich, ob gerade bearbeitet wird. let statt const, weil der Wert wechselt.
+let inBearbeitung = false;
+
+const bearbeitenKnopf = document.querySelector('#bearbeiten');
+
+// Setzt den Zustand und passt die Beschriftung an.
+// bedingung ? a : b bedeutet: a, wenn die Bedingung stimmt, sonst b.
+function bearbeitungSetzen(aktiv) {
+  inBearbeitung = aktiv;
+  bearbeitenKnopf.textContent = aktiv ? 'Bearbeitung beenden' : 'Bearbeitung starten';
+}
+
+async function bearbeitungStarten() {
+  const { data, error } = await db.rpc('app_sperre_holen');
+
+  if (error) {
+    melden(fehlerText(error));
+    return;
+  }
+
+  // data ist die Antwort der Datenbank: { ok: true } oder
+  // { ok: false, von: 'pc', seit: '2026-12-28T11:30:00+00:00' }
+  if (!data.ok) {
+    // new Date rechnet die Zeit des Servers in unsere Ortszeit um.
+    const seit = new Date(data.seit).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+    const wer = data.von === 'pc' ? 'Calc am PC' : data.von;
+    melden(`Gesperrt: ${wer} bearbeitet die Läufe seit ${seit} Uhr.`);
+    return;
+  }
+
+  bearbeitungSetzen(true);
+
+  // Neu laden, damit wir sicher den neusten Stand bearbeiten.
+  // Calc könnte seit dem letzten Laden etwas geändert haben.
+  /*
+  const geladen = await laden();
+  if (geladen) {
+    melden('Bearbeitung läuft. Calc ist solange gesperrt.');
+  }
+    */
+}
+
+async function bearbeitungBeenden() {
+  const { error } = await db.rpc('app_sperre_freigeben');
+
+  if (error) {
+    // Die Bearbeitung bleibt aktiv, damit man es nochmals versuchen kann.
+    melden(fehlerText(error));
+    return;
+  }
+
+  bearbeitungSetzen(false);
+  melden('');
+}
+
+// Ein Knopf, zwei Aufgaben: Der aktuelle Zustand entscheidet, was passiert.
+bearbeitenKnopf.addEventListener('click', async () => {
+  bearbeitenKnopf.disabled = true;   // verhindert doppeltes Tippen
+  if (inBearbeitung) {
+    await bearbeitungBeenden();
+  } else {
+    await bearbeitungStarten();
+  }
+  bearbeitenKnopf.disabled = false;
+});
+
+
+// ------------------------------------------------------------------
+// 7. START
 // Bis hierher wurde nur beschrieben, WIE etwas geht. Erst der Aufruf ganz unten tut es.
 // ------------------------------------------------------------------
 async function start() {
@@ -270,6 +355,11 @@ async function start() {
 
   ansichtZeigen(angemeldet);
   if (angemeldet) {
+    // Aufräumen: Wurde die App mitten in einer Bearbeitung geschlossen, ist unsere
+    // Sperre noch da und Calc wäre bis zu 2 Stunden blockiert. Darum geben wir sie
+    // beim Start frei. Eine Sperre von Calc rührt die Funktion nicht an.
+    // Klappt es nicht, ist das hier kein Problem, deshalb prüfen wir keinen Fehler.
+    await db.rpc('app_sperre_freigeben');
     await laden();
   }
 }
