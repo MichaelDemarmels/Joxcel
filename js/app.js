@@ -511,12 +511,12 @@ laufFormular.addEventListener('submit', async (ereignis) => {
   formularZeigen(false);
   const geladen = await laden();   // neu laden, damit der Lauf am richtigen Ort steht
   if (geladen) {
-    melden('Lauf gespeichert.');
+    //melden('Lauf gespeichert.');
     // setTimeout führt etwas später aus, hier nach 3000 Millisekunden. Steht dann
     // schon eine andere Meldung da, lassen wir sie stehen.
-    setTimeout(() => {
-      if (document.querySelector('#meldung').textContent === 'Lauf gespeichert.') melden('');
-    }, 3000);
+    //setTimeout(() => {
+    //  if (document.querySelector('#meldung').textContent === 'Lauf gespeichert.') melden('');
+    //}, 3000);
   }
 });
 
