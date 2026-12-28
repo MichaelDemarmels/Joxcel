@@ -32,3 +32,18 @@
 .btn-outline-secondary:active {
   transition: none;
 }
+
+
+/* ------------------------------------------------------------------
+   ZEITFELDER: Die grauen Nullen (placeholder) erscheinen nur, solange
+   der Cursor im leeren Feld steht.
+
+   [data-ziffern]   alle Elemente mit diesem Attribut, also die drei Zeitfelder
+   :not(:focus)     ... die gerade NICHT ausgewählt sind
+   ::placeholder    ... und davon nur der Platzhalter-Text
+
+   Zusammen: Ist das Feld nicht ausgewählt, ist der Platzhalter durchsichtig.
+   ------------------------------------------------------------------ */
+[data-ziffern]:not(:focus)::placeholder {
+  opacity: 0;   /* 0 = unsichtbar, 1 = voll sichtbar */
+}

@@ -113,8 +113,11 @@
          row     eine Rasterzeile; was nicht mehr Platz hat, rutscht auf die nächste
          g-3     Abstand zwischen den Feldern (g = gutter), Stufe 3 = 1rem
          col-6   6 von 12 Spalten, also halbe Breite
-         col-12  ganze Breite -->
-    <form id="lauf-formular" class="p-3" hidden>
+         col-12  ganze Breite
+
+         novalidate: Der Browser zeigt keine eigenen Sprechblasen. Die Fehler meldet
+                     app.js, siehe eingabenPruefen() -->
+    <form id="lauf-formular" class="p-3" novalidate hidden>
       <div class="row g-3">
 
         <div class="col-6">
@@ -126,37 +129,56 @@
 
         <div class="col-6">
           <label for="startzeit" class="form-label">Startzeit</label>
-          <input id="startzeit" name="startzeit" type="time" placeholder="00:00" class="form-control">
+          <!-- ZEITEN: Alle drei Zeitfelder funktionieren gleich. Man tippt nur Ziffern,
+               JavaScript setzt die Doppelpunkte.
+               type="text": ein normales Textfeld, also kein Uhrzeit-Fenster von Android
+               inputmode="numeric": trotzdem erscheint die Zahlentastatur
+               placeholder: graue Nullen im leeren Feld. css/stil.css zeigt sie nur,
+               solange der Cursor im Feld steht
+               data-ziffern: unsere eigene Angabe, wie viele Ziffern das Feld zeigt.
+                             4 = Stunden und Minuten, 6 = auch Sekunden -->
+          <input id="startzeit" name="startzeit" type="text" inputmode="numeric" placeholder="00:00" autocomplete="off" class="form-control" data-ziffern="4">
         </div>
 
         <div class="col-12">
           <label for="strecke" class="form-label">Strecke</label>
-          <input id="strecke" name="strecke" type="text" class="form-control">
+          <!-- VORSCHLÄGE: list="..." verbindet das Feld mit der <datalist> darunter.
+               Beim Tippen zeigt der Browser die passenden Einträge daraus an.
+               JavaScript füllt sie mit deinen bisherigen Strecken. Man kann trotzdem
+               alles eintippen, auch was nicht in der Liste steht.
+               autocomplete="off": Der Browser mischt keine eigenen Vorschläge dazu -->
+          <input id="strecke" name="strecke" type="text" list="vorschlaege-strecke" autocomplete="off" class="form-control">
+          <datalist id="vorschlaege-strecke"></datalist>
         </div>
 
         <div class="col-6">
           <label for="wetter" class="form-label">Wetter</label>
-          <input id="wetter" name="wetter" type="text" class="form-control">
+          <input id="wetter" name="wetter" type="text" list="vorschlaege-wetter" autocomplete="off" class="form-control">
+          <datalist id="vorschlaege-wetter"></datalist>
         </div>
 
         <div class="col-6">
           <label for="temp_c" class="form-label">Temperatur (°C)</label>
-          <!-- type="number": Zahlentastatur · step="0.1": eine Kommastelle erlaubt -->
-          <input id="temp_c" name="temp_c" type="number" step="0.1" class="form-control">
+          <!-- input-group: verbindet Knopf und Feld zu einem Element.
+               Der Knopf wechselt zwischen + und −, weil manche Zahlentastaturen am
+               Handy kein Minus haben.
+               aria-label: Name des Knopfs für Vorleseprogramme -->
+          <div class="input-group">
+            <button id="vorzeichen" type="button" class="btn btn-outline-secondary" aria-label="Vorzeichen wechseln">+</button>
+            <!-- type="number": Zahlentastatur · step="1": nur ganze Zahlen erlaubt
+                 min="0": Das Minus steht im Knopf, die Zahl selbst ist nie negativ -->
+            <input id="temp_c" name="temp_c" type="number" min="0" step="1" class="form-control">
+          </div>
         </div>
 
-        <!-- Zeiten: Man tippt nur Ziffern, JavaScript setzt die Doppelpunkte.
-             inputmode="numeric": Zahlentastatur, obwohl es ein Textfeld ist
-             placeholder: grauer Beispieltext im leeren Feld
-             data-dauer: unsere eigene Markierung, damit JavaScript beide Felder findet -->
         <div class="col-6">
           <label for="zwischenzeit" class="form-label">Zwischenzeit</label>
-          <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="00:00" autocomplete="off" class="form-control" data-dauer>
+          <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
         </div>
 
         <div class="col-6">
           <label for="dauer" class="form-label">Endzeit</label>
-          <input id="dauer" name="dauer" type="text" inputmode="numeric" placeholder="00:00" autocomplete="off" class="form-control" data-dauer>
+          <input id="dauer" name="dauer" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
         </div>
 
         <div class="col-12">

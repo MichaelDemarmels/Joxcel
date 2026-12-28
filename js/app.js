@@ -49,6 +49,7 @@ function datumText(datum) {
 // '00:52:40'  ->  '52:40'      (unter einer Stunde: Stunden weglassen)
 // '01:10:32'  ->  '1:10:32'    (sonst: nur die führende Null weglassen)
 function dauerText(dauer) {
+  
   if (dauer == null) {
     return `-`;
   }
@@ -195,6 +196,8 @@ async function laden() {
   try {
     const laeufe = await laeufeHolen();
     listeZeigen(laeufe);
+    vorschlaegeFuellen('strecke', laeufe);
+    vorschlaegeFuellen('wetter', laeufe);
 
     if (laeufe.length === 0) {
       // Der Zeilenschutz meldet keinen Fehler, er liefert einfach nichts.
@@ -380,56 +383,202 @@ function heute() {
   return `${jetzt.getFullYear()}-${monat}-${tag}`;
 }
 
-// --- Zeiten: aus Ziffern wird 'Minuten:Sekunden' oder 'Stunden:Minuten:Sekunden' ---
+// --- Zeiten: 'hh:mm' (Startzeit) oder 'hh:mm:ss' (die anderen) ---
+//
+// Die Ziffern füllen das Feld von links nach rechts, der Rest bleibt 0.
+// Der Strich | ist der Cursor. Beim Tippen von 0052:
+//   0|0:00:00    00|:00:00    00:5|0:00    00:52|:00
 
-// '5240' -> '52:40'     '11032' -> '1:10:32'
-function dauerFormatieren(eingabe) {
-  // \D bedeutet "alles ausser Ziffern", g "überall im Text". Übrig bleiben Ziffern.
-  const ziffern = eingabe.replace(/\D/g, '').slice(0, 6);
+// Bringt den Inhalt eines Zeitfelds nach jedem Tastendruck wieder in Form.
+// anzahl = wie viele Ziffern das Feld zeigt (4 oder 6)
+function zeitFeldOrdnen(feld, anzahl) {
+  // 1. Den Text beim Cursor teilen und nur die Ziffern behalten.
+  //    selectionStart ist die Position des Cursors, \D bedeutet "alles ausser Ziffern".
+  const cursor = feld.selectionStart;
+  const links = feld.value.slice(0, cursor).replace(/\D/g, '');
+  let rechts = feld.value.slice(cursor).replace(/\D/g, '');
 
-  // Von hinten zerlegen: Negative Zahlen zählen bei slice ab dem Schluss.
-  const teile = [
-    ziffern.slice(0, -4),     // Stunden: alles vor den letzten vier Ziffern
-    ziffern.slice(-4, -2),    // Minuten
-    ziffern.slice(-2),        // Sekunden: die letzten zwei Ziffern
-  ];
+  // 2. Rechts vom Cursor hat es noch so viele Plätze:
+  const plaetze = Math.max(anzahl - links.length, 0);
 
-  // Leere Teile weglassen, den Rest mit ':' verbinden.
-  return teile.filter((teil) => teil !== '').join(':');
+  // 3. Rechts auf genau diese Länge bringen.
+  //    Ziffer getippt:  eine zu viel  -> die erste fällt weg, sie wird überschrieben
+  //    Ziffer gelöscht: eine zu wenig -> vorne kommt eine 0 an ihre Stelle
+  rechts = rechts.slice(Math.max(rechts.length - plaetze, 0)).padStart(plaetze, '0');
+
+  // 4. Zusammensetzen und in Zweierstücke mit Doppelpunkten zerlegen:
+  //    '005200' -> ['00', '52', '00'] -> '00:52:00'
+  const ziffern = (links + rechts).slice(0, anzahl);
+  feld.value = ziffern.match(/\d\d/g).join(':');
+
+  // 5. Den Cursor wieder hinter die letzte getippte Ziffer setzen, denn beim Ändern
+  //    von value springt er ans Ende. Vor der 3. und der 5. Ziffer steht je ein
+  //    Doppelpunkt, den zählen wir dazu. Math.floor rundet ab.
+  const getippt = Math.min(links.length, anzahl);
+  const position = getippt === 0 ? 0 : getippt + Math.floor((getippt - 1) / 2);
+  feld.setSelectionRange(position, position);
 }
 
-// Prüft eine formatierte Zeit. Die Antwort ist eine Fehlermeldung oder '' (in Ordnung).
-function dauerFehler(text) {
-  if (text === '') return '';   // leer ist erlaubt
+// Lauter Nullen bedeutet "nichts eingetragen", in der Datenbank also null.
+function zeitOderNull(text) {
+  return /[1-9]/.test(text) ? text : null;   // enthält der Text eine Ziffer von 1 bis 9?
+}
 
-  const teile = text.split(':');
-  if (teile.length < 2) {
-    return 'Bitte Minuten und Sekunden eingeben, zum Beispiel 5240 für 52:40.';
+// Prüft eine Zeit. Die Antwort ist eine Fehlermeldung oder '' (in Ordnung).
+function zeitFehler(text) {
+  // Aus '00:52:40' wird [0, 52, 40]. map wendet Number auf jedes Stück an
+  // und macht damit aus Text eine Zahl.
+  const teile = text.split(':').map(Number);
+
+  // Gilt für alle drei Zeiten: Auch in Calc gehen sie nur bis 23:59:59.
+  if (teile[0] > 23) {
+    return 'Stunden gehen nur bis 23';
   }
-  // Number macht aus dem Text '40' die Zahl 40. at(-1) ist das letzte Element.
-  if (Number(teile.at(-1)) > 59 || Number(teile.at(-2)) > 59) {
-    return 'Minuten und Sekunden gehen nur bis 59. Für 75:30 bitte 11530 eingeben (1:15:30).';
+  // slice(1) = alles ausser den Stunden. some fragt: Trifft es auf mindestens eines zu?
+  if (teile.slice(1).some((teil) => teil > 59)) {
+    return 'Minuten und Sekunden gehen nur bis 59';
   }
   return '';
 }
 
-// '52:40' -> '00:52:40'. Die Stunden müssen dabei sein: Postgres würde '52:40'
-// sonst als 52 Stunden und 40 Minuten lesen.
-function dauerFuerDb(text) {
-  if (text === '') return null;
-  const teile = text.split(':');
-  if (teile.length === 2) teile.unshift('0');   // unshift fügt vorne an
-  return teile.map((teil) => teil.padStart(2, '0')).join(':');
+// --- Vorschläge beim Tippen (Strecke und Wetter) ---
+
+// Sammelt alle bisherigen Werte einer Spalte, jeden nur einmal, der häufigste zuerst.
+function haeufigsteWerte(spalte, alleLaeufe) {
+  // Eine Map ist eine Tabelle mit zwei Spalten, hier: Text -> Anzahl.
+  const anzahl = new Map();
+
+  for (const lauf of alleLaeufe) {
+    // \s+ bedeutet "ein oder mehrere Leerzeichen". Wir machen daraus genau eines,
+    // damit '5 km' und '5  km' als derselbe Eintrag zählen.
+    // ?? '' : Fehlt der Wert (null), nehmen wir einen leeren Text.
+    const text = (lauf[spalte] ?? '').replace(/\s+/g, ' ').trim();
+    if (text === '') continue;   // continue = weiter mit dem nächsten Lauf
+
+    anzahl.set(text, (anzahl.get(text) ?? 0) + 1);
+  }
+
+  // [...anzahl] macht aus der Map eine Liste von Paaren: ['Schön', 471], ...
+  // sort ordnet nach der Anzahl (b vor a = grösste zuerst), map behält nur den Text.
+  return [...anzahl]
+    .sort((a, b) => b[1] - a[1])
+    .map((paar) => paar[0]);
 }
 
-// Bei jedem Tastendruck in einem der beiden Zeitfelder formatieren und prüfen.
-for (const feld of document.querySelectorAll('[data-dauer]')) {
-  feld.addEventListener('input', () => {
-    feld.value = dauerFormatieren(feld.value);
-    // Mit einer Meldung gilt das Feld als ungültig. Der Browser zeigt sie beim
-    // Speichern an und schickt das Formular nicht ab.
-    feld.setCustomValidity(dauerFehler(feld.value));
+// Schreibt die Werte als <option> in die <datalist> im HTML.
+function vorschlaegeFuellen(spalte, alleLaeufe) {
+  const optionen = haeufigsteWerte(spalte, alleLaeufe).map((text) => {
+    const option = document.createElement('option');
+    option.value = text;
+    return option;
   });
+  // Die drei Punkte übergeben alle Einträge einzeln statt als eine Liste.
+  document.querySelector(`#vorschlaege-${spalte}`).replaceChildren(...optionen);
+}
+
+// --- Fehlerhafte Eingaben melden ---
+
+const speichernKnopf = document.querySelector('#speichern');
+
+// Das Feld, das beim letzten Speichern falsch war. null = keines.
+let fehlerFeld = null;
+
+// Prüft ein einzelnes Feld. Die Antwort ist die Meldung oder '' (in Ordnung).
+function feldFehler(feld) {
+  // matches fragt: Passt das Feld zu dieser CSS-Auswahl? Hier: Ist es ein Zeitfeld?
+  if (feld.matches('[data-ziffern]')) {
+    const text = zeitFehler(feld.value);
+    // labels[0] ist die Beschriftung des Feldes, zum Beispiel "Endzeit".
+    return text === '' ? '' : `${feld.labels[0].textContent}: ${text}`;
+  }
+
+  // validity.valid: Was sagt der Browser zu den Regeln im HTML (required, step="1")?
+  if (feld.validity.valid) return '';
+  if (feld.id === 'datum') return 'Datum: Bitte ausfüllen';
+  if (feld.id === 'temp_c') return 'Temperatur: Nur Ganzzahlen möglich';
+  return 'Ungültige Eingabe';   // zur Sicherheit, falls später Felder dazukommen
+}
+
+// Prüft beim Speichern alle Felder. Die Antwort ist true (alles in Ordnung) oder
+// false. Beim ersten Fehler erscheint die Meldung oben, und "Speichern" ist
+// gesperrt, bis man das Feld ändert.
+function eingabenPruefen() {
+  // elements enthält alle Felder in der Reihenfolge, in der sie im HTML stehen.
+  // So kommt der oberste Fehler immer zuerst.
+  for (const feld of laufFormular.elements) {
+    const text = feldFehler(feld);
+    if (text !== '') {
+      fehlerFeld = feld;
+      speichernKnopf.disabled = true;
+      melden(text);
+      window.scrollTo(0, 0);   // zur Meldung scrollen
+      return false;
+    }
+  }
+  return true;
+}
+
+// Blendet die Meldung aus und gibt "Speichern" wieder frei.
+function fehlerAufheben() {
+  fehlerFeld = null;
+  speichernKnopf.disabled = false;
+  melden('');
+}
+
+// Ein Ereignis in einem Feld steigt zum Formular auf. Darum genügt hier EIN
+// Aufpasser für alle Felder. target ist das Feld, in dem etwas geändert wurde.
+laufFormular.addEventListener('input', (ereignis) => {
+  if (ereignis.target === fehlerFeld) fehlerAufheben();
+});
+
+// --- Zeitfelder ---
+
+for (const feld of document.querySelectorAll('[data-ziffern]')) {
+  // dataset.ziffern liest das Attribut data-ziffern aus dem HTML
+  const anzahl = Number(feld.dataset.ziffern);
+
+  // input: nach jeder Änderung im Feld, also bei jedem Tippen und Löschen
+  feld.addEventListener('input', () => {
+    zeitFeldOrdnen(feld, anzahl);
+  });
+
+  // blur: wenn man das Feld verlässt. Stehen nur Nullen da, leeren wir es.
+  // Dann erscheinen die grauen Nullen des Platzhalters.
+  feld.addEventListener('blur', () => {
+    if (zeitOderNull(feld.value) === null) feld.value = '';
+  });
+}
+
+// --- Vorzeichen der Temperatur ---
+
+const vorzeichenKnopf = document.querySelector('#vorzeichen');
+const temperaturFeld = document.querySelector('#temp_c');
+
+// true = Minusgrade. Der Knopf zeigt den Zustand, die Variable merkt ihn sich.
+let istMinus = false;
+
+function vorzeichenSetzen(minus) {
+  istMinus = minus;
+  vorzeichenKnopf.textContent = minus ? '−' : '+';
+}
+
+// Ein Tipp kehrt das Vorzeichen um: Das ! macht aus true false und umgekehrt.
+vorzeichenKnopf.addEventListener('click', () => vorzeichenSetzen(!istMinus));
+
+// Wer am PC "-5" tippt, soll das weiterhin können: Das Minus wandert in den Knopf,
+// im Feld bleibt die 5.
+temperaturFeld.addEventListener('input', () => {
+  if (temperaturFeld.value.startsWith('-')) {
+    temperaturFeld.value = temperaturFeld.value.slice(1);   // alles nach dem Minus
+    vorzeichenSetzen(true);
+  }
+});
+
+// Macht aus Zahl und Vorzeichen den Wert für die Datenbank, zum Beispiel -5.
+function temperaturLesen() {
+  if (temperaturFeld.value === '') return null;   // nichts eingetragen
+  const zahl = Number(temperaturFeld.value);
+  return istMinus ? -zahl : zahl;
 }
 
 // --- Werte auslesen ---
@@ -444,16 +593,15 @@ function textOderNull(text) {
 function laufAusFormular() {
   // FormData sammelt alle Felder ein. get('datum') liefert das Feld name="datum".
   const werte = new FormData(laufFormular);
-  const temperatur = werte.get('temp_c');
 
   return {
     datum: werte.get('datum'),
     strecke: textOderNull(werte.get('strecke')),
-    startzeit: textOderNull(werte.get('startzeit')),
+    startzeit: zeitOderNull(werte.get('startzeit')),
     wetter: textOderNull(werte.get('wetter')),
-    temp_c: temperatur === '' ? null : Number(temperatur),
-    zwischenzeit: dauerFuerDb(werte.get('zwischenzeit')),
-    dauer: dauerFuerDb(werte.get('dauer')),
+    temp_c: temperaturLesen(),
+    zwischenzeit: zeitOderNull(werte.get('zwischenzeit')),
+    dauer: zeitOderNull(werte.get('dauer')),
     sonstiges: textOderNull(werte.get('sonstiges')),
   };
 }
@@ -462,11 +610,9 @@ function laufAusFormular() {
 
 document.querySelector('#neu').addEventListener('click', () => {
   laufFormular.reset();                                   // alle Felder leeren
-  for (const feld of document.querySelectorAll('[data-dauer]')) {
-    feld.setCustomValidity('');                           // alte Fehler vergessen
-  }
+  fehlerAufheben();                                       // alten Fehler vergessen
+  vorzeichenSetzen(false);                                // Temperatur beginnt mit +
   document.querySelector('#datum').value = heute();       // Vorschlag: heute
-  melden('');
   formularZeigen(true);
   window.scrollTo(0, 0);                                  // ganz nach oben
 });
@@ -497,10 +643,11 @@ async function laufSpeichern() {
 laufFormular.addEventListener('submit', async (ereignis) => {
   ereignis.preventDefault();
 
-  const knopf = document.querySelector('#speichern');
-  knopf.disabled = true;   // sonst gäbe ein doppelter Tipp zwei gleiche Läufe
+  if (!eingabenPruefen()) return;
+
+  speichernKnopf.disabled = true;   // sonst gäbe ein doppelter Tipp zwei gleiche Läufe
   const gespeichert = await laufSpeichern();
-  knopf.disabled = false;
+  speichernKnopf.disabled = false;
 
   if (!gespeichert) {
     // Das Formular bleibt offen und ausgefüllt. Wir scrollen zur Meldung.
