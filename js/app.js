@@ -8,7 +8,8 @@
 //   4. Laden        Läufe aus Supabase holen
 //   5. Anmelden     das Anmeldeformular
 //   6. Bearbeiten   Sperre holen und freigeben
-//   7. Start        hier geht es los
+//   7. Erfassen     Formular für einen neuen Lauf
+//   8. Start        hier geht es los
 //
 // 'use strict' macht den Browser strenger: Ein vertippter Variablenname
 // gibt dann eine Fehlermeldung, statt still eine neue Variable anzulegen.
@@ -219,7 +220,10 @@ function fehlerText(fehler) {
     return 'Kein Zugriff auf die Tabelle. Wurden die Dateien im Ordner sql ausgeführt?';
   }
   if (fehler.code === 'PGRST202') {   // Code von Supabase für "Funktion nicht gefunden"
-    return 'Die Sperre ist in Supabase noch nicht eingerichtet. Wurde 02_sperre.sql ausgeführt?';
+    return 'In Supabase fehlt eine Funktion. Wurden alle Dateien im Ordner sql ausgeführt?';
+  }
+  if (fehler.code === 'JX001') {   // unser eigener Code aus 03_erfassen.sql
+    return 'Die Sperre gehört nicht mehr der App. Es wurde nichts gespeichert.';
   }
   if (fehler.message.includes('fetch')) {   // fetch = Anfrage ins Internet
     return 'Keine Verbindung zu Supabase. Bitte Internet und die Adresse in konfig.js prüfen.';
@@ -268,7 +272,7 @@ document.querySelector('#anmeldung').addEventListener('submit', async (ereignis)
 // die App als 'android'. Nach 2 Stunden gilt eine Sperre als abgelaufen.
 //
 // db.rpc('name') ruft eine Funktion auf, die IN der Datenbank liegt.
-// Unsere zwei Funktionen stehen in sql/02_sperre.sql.
+// Die Funktionen für die Sperre stehen in sql/02_sperre.sql.
 // ------------------------------------------------------------------
 
 // Merkt sich, ob gerade bearbeitet wird. let statt const, weil der Wert wechselt.
@@ -281,14 +285,17 @@ const bearbeitenKnopf = document.querySelector('#bearbeiten');
 function bearbeitungSetzen(aktiv) {
   inBearbeitung = aktiv;
   bearbeitenKnopf.textContent = aktiv ? 'Bearbeitung beenden' : 'Bearbeitung starten';
+  document.querySelector('#neu-bereich').hidden = !aktiv;
 }
 
-async function bearbeitungStarten() {
+// Holt die Sperre. Die Antwort ist true (bekommen) oder false (nicht bekommen,
+// dann steht der Grund in der Meldung). Haben wir sie schon, verlängert das die Frist.
+async function sperreHolen() {
   const { data, error } = await db.rpc('app_sperre_holen');
 
   if (error) {
     melden(fehlerText(error));
-    return;
+    return false;
   }
 
   // data ist die Antwort der Datenbank: { ok: true } oder
@@ -298,9 +305,17 @@ async function bearbeitungStarten() {
     const seit = new Date(data.seit).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
     const wer = data.von === 'pc' ? 'Calc am PC' : data.von;
     melden(`Gesperrt: ${wer} bearbeitet die Läufe seit ${seit} Uhr.`);
-    return;
+    return false;
   }
 
+  return true;
+}
+
+async function bearbeitungStarten() {
+  const bekommen = await sperreHolen();
+  if (!bekommen) return;
+
+  melden('');   // eine alte Meldung wie "Gesperrt" ausblenden
   bearbeitungSetzen(true);
 
   // Neu laden, damit wir sicher den neusten Stand bearbeiten.
@@ -339,7 +354,175 @@ bearbeitenKnopf.addEventListener('click', async () => {
 
 
 // ------------------------------------------------------------------
-// 7. START
+// 7. ERFASSEN
+// Ablauf: "Neuer Lauf" -> Formular ausfüllen -> "Speichern".
+// Jeder Lauf wird sofort gespeichert, nicht erst beim Beenden der Bearbeitung.
+// ------------------------------------------------------------------
+const laufFormular = document.querySelector('#lauf-formular');
+
+// Zeigt entweder das Formular oder die Liste.
+function formularZeigen(offen) {
+  laufFormular.hidden = !offen;
+  liste.hidden = offen;
+  document.querySelector('#neu-bereich').hidden = offen;
+
+  // Solange das Formular offen ist, lässt sich die Bearbeitung nicht beenden.
+  // Sonst wären halb ausgefüllte Angaben mit einem Tipp verloren.
+  bearbeitenKnopf.disabled = offen;
+}
+
+// Das heutige Datum in der Form, die <input type="date"> braucht: '2026-12-28'
+function heute() {
+  const jetzt = new Date();
+  // padStart füllt links mit Nullen auf: '3' -> '03'. Monate zählen ab 0, darum + 1.
+  const monat = String(jetzt.getMonth() + 1).padStart(2, '0');
+  const tag = String(jetzt.getDate()).padStart(2, '0');
+  return `${jetzt.getFullYear()}-${monat}-${tag}`;
+}
+
+// --- Zeiten: aus Ziffern wird 'Minuten:Sekunden' oder 'Stunden:Minuten:Sekunden' ---
+
+// '5240' -> '52:40'     '11032' -> '1:10:32'
+function dauerFormatieren(eingabe) {
+  // \D bedeutet "alles ausser Ziffern", g "überall im Text". Übrig bleiben Ziffern.
+  const ziffern = eingabe.replace(/\D/g, '').slice(0, 6);
+
+  // Von hinten zerlegen: Negative Zahlen zählen bei slice ab dem Schluss.
+  const teile = [
+    ziffern.slice(0, -4),     // Stunden: alles vor den letzten vier Ziffern
+    ziffern.slice(-4, -2),    // Minuten
+    ziffern.slice(-2),        // Sekunden: die letzten zwei Ziffern
+  ];
+
+  // Leere Teile weglassen, den Rest mit ':' verbinden.
+  return teile.filter((teil) => teil !== '').join(':');
+}
+
+// Prüft eine formatierte Zeit. Die Antwort ist eine Fehlermeldung oder '' (in Ordnung).
+function dauerFehler(text) {
+  if (text === '') return '';   // leer ist erlaubt
+
+  const teile = text.split(':');
+  if (teile.length < 2) {
+    return 'Bitte Minuten und Sekunden eingeben, zum Beispiel 5240 für 52:40.';
+  }
+  // Number macht aus dem Text '40' die Zahl 40. at(-1) ist das letzte Element.
+  if (Number(teile.at(-1)) > 59 || Number(teile.at(-2)) > 59) {
+    return 'Minuten und Sekunden gehen nur bis 59. Für 75:30 bitte 11530 eingeben (1:15:30).';
+  }
+  return '';
+}
+
+// '52:40' -> '00:52:40'. Die Stunden müssen dabei sein: Postgres würde '52:40'
+// sonst als 52 Stunden und 40 Minuten lesen.
+function dauerFuerDb(text) {
+  if (text === '') return null;
+  const teile = text.split(':');
+  if (teile.length === 2) teile.unshift('0');   // unshift fügt vorne an
+  return teile.map((teil) => teil.padStart(2, '0')).join(':');
+}
+
+// Bei jedem Tastendruck in einem der beiden Zeitfelder formatieren und prüfen.
+for (const feld of document.querySelectorAll('[data-dauer]')) {
+  feld.addEventListener('input', () => {
+    feld.value = dauerFormatieren(feld.value);
+    // Mit einer Meldung gilt das Feld als ungültig. Der Browser zeigt sie beim
+    // Speichern an und schickt das Formular nicht ab.
+    feld.setCustomValidity(dauerFehler(feld.value));
+  });
+}
+
+// --- Werte auslesen ---
+
+// Entfernt Leerzeichen am Rand und macht aus leerem Text null ("nichts eingetragen").
+function textOderNull(text) {
+  const sauber = text.trim();
+  return sauber === '' ? null : sauber;
+}
+
+// Macht aus dem Formular ein Objekt mit denselben Namen wie in der Tabelle laeufe.
+function laufAusFormular() {
+  // FormData sammelt alle Felder ein. get('datum') liefert das Feld name="datum".
+  const werte = new FormData(laufFormular);
+  const temperatur = werte.get('temp_c');
+
+  return {
+    datum: werte.get('datum'),
+    strecke: textOderNull(werte.get('strecke')),
+    startzeit: textOderNull(werte.get('startzeit')),
+    wetter: textOderNull(werte.get('wetter')),
+    temp_c: temperatur === '' ? null : Number(temperatur),
+    zwischenzeit: dauerFuerDb(werte.get('zwischenzeit')),
+    dauer: dauerFuerDb(werte.get('dauer')),
+    sonstiges: textOderNull(werte.get('sonstiges')),
+  };
+}
+
+// --- Knöpfe ---
+
+document.querySelector('#neu').addEventListener('click', () => {
+  laufFormular.reset();                                   // alle Felder leeren
+  for (const feld of document.querySelectorAll('[data-dauer]')) {
+    feld.setCustomValidity('');                           // alte Fehler vergessen
+  }
+  document.querySelector('#datum').value = heute();       // Vorschlag: heute
+  melden('');
+  formularZeigen(true);
+  window.scrollTo(0, 0);                                  // ganz nach oben
+});
+
+document.querySelector('#abbrechen').addEventListener('click', () => {
+  melden('');
+  formularZeigen(false);
+});
+
+// Speichert den Lauf. Die Antwort ist true (gespeichert) oder false.
+async function laufSpeichern() {
+  // Sperre bestätigen. Lag das Handy lange herum, könnte sie abgelaufen sein.
+  const bekommen = await sperreHolen();
+  if (!bekommen) return false;
+
+  const { error } = await db.rpc('app_lauf_erfassen', { p_lauf: laufAusFormular() });
+  if (!error) return true;
+
+  let text = fehlerText(error);
+  if (error.message.includes('fetch')) {
+    // Die Verbindung kann auch NACH dem Speichern abgebrochen sein.
+    text += ' Der Lauf könnte trotzdem gespeichert sein: Bitte zuerst in der Liste nachsehen.';
+  }
+  melden(text);
+  return false;
+}
+
+laufFormular.addEventListener('submit', async (ereignis) => {
+  ereignis.preventDefault();
+
+  const knopf = document.querySelector('#speichern');
+  knopf.disabled = true;   // sonst gäbe ein doppelter Tipp zwei gleiche Läufe
+  const gespeichert = await laufSpeichern();
+  knopf.disabled = false;
+
+  if (!gespeichert) {
+    // Das Formular bleibt offen und ausgefüllt. Wir scrollen zur Meldung.
+    window.scrollTo(0, 0);
+    return;
+  }
+
+  formularZeigen(false);
+  const geladen = await laden();   // neu laden, damit der Lauf am richtigen Ort steht
+  if (geladen) {
+    melden('Lauf gespeichert.');
+    // setTimeout führt etwas später aus, hier nach 3000 Millisekunden. Steht dann
+    // schon eine andere Meldung da, lassen wir sie stehen.
+    setTimeout(() => {
+      if (document.querySelector('#meldung').textContent === 'Lauf gespeichert.') melden('');
+    }, 3000);
+  }
+});
+
+
+// ------------------------------------------------------------------
+// 8. START
 // Bis hierher wurde nur beschrieben, WIE etwas geht. Erst der Aufruf ganz unten tut es.
 // ------------------------------------------------------------------
 async function start() {

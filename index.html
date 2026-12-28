@@ -103,6 +103,83 @@
       <button id="anmelden" type="submit" class="btn btn-secondary w-100">Anmelden</button>
     </form>
 
+    <!-- NEUER LAUF: Dieser Knopf erscheint nur, während die Bearbeitung läuft. -->
+    <div id="neu-bereich" class="p-3 border-bottom" hidden>
+      <button id="neu" type="button" class="btn btn-secondary w-100">Neuer Lauf</button>
+    </div>
+
+    <!-- FORMULAR für einen Lauf
+         name="..." ist bei jedem Feld der Name der Spalte in der Datenbank.
+         Darüber liest JavaScript die Werte aus.
+
+         Das Raster (Grid) von Bootstrap teilt jede Zeile in 12 Spalten:
+         row     eine Rasterzeile; was nicht mehr Platz hat, rutscht auf die nächste
+         g-3     Abstand zwischen den Feldern (g = gutter), Stufe 3 = 1rem
+         col-6   6 von 12 Spalten, also halbe Breite
+         col-12  ganze Breite -->
+    <form id="lauf-formular" class="p-3" hidden>
+      <div class="row g-3">
+
+        <div class="col-6">
+          <label for="datum" class="form-label">Datum</label>
+          <!-- type="date": Das Handy zeigt einen Kalender.
+               required: das einzige Pflichtfeld, gleich wie in Calc -->
+          <input id="datum" name="datum" type="date" class="form-control" required>
+        </div>
+
+        <div class="col-6">
+          <label for="startzeit" class="form-label">Startzeit</label>
+          <input id="startzeit" name="startzeit" type="time" class="form-control">
+        </div>
+
+        <div class="col-12">
+          <label for="strecke" class="form-label">Strecke</label>
+          <input id="strecke" name="strecke" type="text" class="form-control">
+        </div>
+
+        <div class="col-6">
+          <label for="wetter" class="form-label">Wetter</label>
+          <input id="wetter" name="wetter" type="text" class="form-control">
+        </div>
+
+        <div class="col-6">
+          <label for="temp_c" class="form-label">Temperatur (°C)</label>
+          <!-- type="number": Zahlentastatur · step="0.1": eine Kommastelle erlaubt -->
+          <input id="temp_c" name="temp_c" type="number" step="0.1" class="form-control">
+        </div>
+
+        <!-- Zeiten: Man tippt nur Ziffern, JavaScript setzt die Doppelpunkte.
+             inputmode="numeric": Zahlentastatur, obwohl es ein Textfeld ist
+             placeholder: grauer Beispieltext im leeren Feld
+             data-dauer: unsere eigene Markierung, damit JavaScript beide Felder findet -->
+        <div class="col-6">
+          <label for="zwischenzeit" class="form-label">Zwischenzeit</label>
+          <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="26:10" autocomplete="off" class="form-control" data-dauer>
+        </div>
+
+        <div class="col-6">
+          <label for="dauer" class="form-label">Endzeit</label>
+          <input id="dauer" name="dauer" type="text" inputmode="numeric" placeholder="52:40" autocomplete="off" class="form-control" data-dauer>
+        </div>
+
+        <div class="col-12">
+          <label for="sonstiges" class="form-label">Sonstiges</label>
+          <!-- textarea: Textfeld mit mehreren Zeilen -->
+          <textarea id="sonstiges" name="sonstiges" rows="2" class="form-control"></textarea>
+        </div>
+
+        <!-- type="button" bei Abbrechen ist wichtig: Sonst würde auch dieser Knopf
+             das Formular abschicken. -->
+        <div class="col-6">
+          <button id="abbrechen" type="button" class="btn btn-outline-secondary w-100">Abbrechen</button>
+        </div>
+        <div class="col-6">
+          <button id="speichern" type="submit" class="btn btn-secondary w-100">Speichern</button>
+        </div>
+
+      </div>
+    </form>
+
     <!-- LISTE: hier absichtlich leer. JavaScript füllt sie mit den Läufen.
          list-group         fertige Liste von Bootstrap, mit Trennlinien
          list-group-flush   ohne Aussenrahmen und runde Ecken, bis an den Seitenrand
