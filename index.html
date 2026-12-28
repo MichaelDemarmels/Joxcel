@@ -103,10 +103,7 @@
       <button id="anmelden" type="submit" class="btn btn-secondary w-100">Anmelden</button>
     </form>
 
-    <!-- NEUER LAUF: Dieser Knopf erscheint nur, während die Bearbeitung läuft. -->
-    <div id="neu-bereich" class="p-3 border-bottom" hidden>
-      <button id="neu" type="button" class="btn btn-secondary w-100">Neuer Lauf</button>
-    </div>
+
 
     <!-- FORMULAR für einen Lauf
          name="..." ist bei jedem Feld der Name der Spalte in der Datenbank.
@@ -129,7 +126,7 @@
 
         <div class="col-6">
           <label for="startzeit" class="form-label">Startzeit</label>
-          <input id="startzeit" name="startzeit" type="time" class="form-control">
+          <input id="startzeit" name="startzeit" type="time" placeholder="00:00" class="form-control">
         </div>
 
         <div class="col-12">
@@ -154,12 +151,12 @@
              data-dauer: unsere eigene Markierung, damit JavaScript beide Felder findet -->
         <div class="col-6">
           <label for="zwischenzeit" class="form-label">Zwischenzeit</label>
-          <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="26:10" autocomplete="off" class="form-control" data-dauer>
+          <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="00:00" autocomplete="off" class="form-control" data-dauer>
         </div>
 
         <div class="col-6">
           <label for="dauer" class="form-label">Endzeit</label>
-          <input id="dauer" name="dauer" type="text" inputmode="numeric" placeholder="52:40" autocomplete="off" class="form-control" data-dauer>
+          <input id="dauer" name="dauer" type="text" inputmode="numeric" placeholder="00:00" autocomplete="off" class="form-control" data-dauer>
         </div>
 
         <div class="col-12">
@@ -225,6 +222,17 @@
     </li>
   </template>
 
+    <!-- NEUER LAUF: Leiste am unteren Bildschirmrand, nur während der Bearbeitung.
+         sticky-bottom      Gegenstück zu sticky-top: bleibt beim Scrollen unten stehen
+         bg-body-tertiary   gleiches Grau wie die Kopfzeile; ohne Hintergrund würden
+                            die Läufe durchscheinen
+         border-top         feine Linie am oberen Rand
+         Die Leiste steht im HTML NACH der Liste. So hat sie ganz am Schluss ihren
+         eigenen Platz und verdeckt den letzten Lauf nicht. -->
+    <div id="neu-bereich" class="sticky-bottom bg-body-tertiary border-top p-3" hidden>
+      <button id="neu" type="button" class="btn btn-secondary w-100">Neuer Lauf</button>
+    </div>
+    
   <!-- JavaScript. Es steht am Schluss, damit Liste und Vorlage schon vorhanden
        sind, wenn es startet: Der Browser liest von oben nach unten.
        Auch hier zählt die Reihenfolge, denn app.js braucht die beiden anderen:
