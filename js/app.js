@@ -191,7 +191,7 @@ async function laeufeHolen() {
 // Holt die Läufe und zeigt sie an. Geht etwas schief, erscheint eine Meldung.
 // Die Antwort ist true (hat geklappt) oder false (Fehler).
 async function laden() {
-  melden('Läufe werden geladen ...');
+  // melden('Läufe werden geladen ...');
   try {
     const laeufe = await laeufeHolen();
     listeZeigen(laeufe);
