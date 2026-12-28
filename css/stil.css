@@ -1,8 +1,34 @@
 /* ==================================================================
    stil.css: eigene Ergänzungen zu Bootstrap
 
-   Im Moment absichtlich ohne Regeln: Das ganze Aussehen kommt aus
-   lib/bootstrap.min.css. Brauchen wir später etwas, das Bootstrap
-   nicht bietet, kommt es hierher und nie in die Bootstrap-Datei.
-   So lässt sich Bootstrap jederzeit durch eine neue Version ersetzen.
+   Fast das ganze Aussehen kommt aus lib/bootstrap.min.css. Was Bootstrap
+   nicht bietet, steht hier und nie in der Bootstrap-Datei. So lässt sich
+   Bootstrap jederzeit durch eine neue Version ersetzen.
    ================================================================== */
+
+
+/* ------------------------------------------------------------------
+   KNOPF: beim Drücken dunkel, nach etwa einer Sekunde wieder hell.
+   Auf PC und Handy gleich.
+
+   Bootstrap färbt den Knopf dunkel, solange die Maus darüber steht (:hover).
+   Ein Touchscreen kennt kein "darüber stehen". Das Handy tut nach dem Antippen
+   so, als bliebe die Maus dort, bis man woanders hintippt.
+   ------------------------------------------------------------------ */
+.btn-outline-secondary {
+  /* 1. Hover abschalten: Wir geben ihm dieselben Farben wie dem normalen Knopf.
+        Bootstrap liest seine Farben aus diesen Variablen (--bs-...). */
+  --bs-btn-hover-color: var(--bs-btn-color);
+  --bs-btn-hover-bg: transparent;
+  --bs-btn-hover-border-color: var(--bs-btn-border-color);
+
+  /* 2. Farbwechsel sanft und verzögert: Dauer 0.3 Sekunden, Start nach 0.7 Sekunden.
+        Zusammen ist der Knopf nach 1 Sekunde wieder hell. */
+  transition: color 0.3s 0.7s, background-color 0.3s 0.7s, border-color 0.3s 0.7s;
+}
+
+/* 3. :active gilt, solange man drückt. Hier gibt es keine Verzögerung,
+      der Knopf wird also sofort dunkel. */
+.btn-outline-secondary:active {
+  transition: none;
+}
