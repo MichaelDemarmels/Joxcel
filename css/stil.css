@@ -47,3 +47,24 @@
 [data-ziffern]:not(:focus)::placeholder {
   opacity: 0;   /* 0 = unsichtbar, 1 = voll sichtbar */
 }
+
+
+/* ------------------------------------------------------------------
+   WISCHEN: gilt nur während der Bearbeitung. JavaScript gibt der Liste dann
+   die Klasse "bearbeitbar".
+   ------------------------------------------------------------------ */
+.bearbeitbar li {
+  touch-action: pan-y;   /* Der Browser übernimmt nur das senkrechte Scrollen,
+                            waagrechte Bewegungen überlässt er unserem JavaScript. */
+  user-select: none;     /* Beim Ziehen mit der Maus keinen Text markieren */
+}
+
+/* Beim Loslassen gleitet der Lauf in 0.2 Sekunden an seinen Platz zurück. */
+.gleiten {
+  transition: transform 0.2s;
+}
+
+/* Bestätigungsfenster: auf dem Handy fast volle Breite, höchstens 22rem */
+#loeschen-fenster {
+  width: min(90vw, 22rem);
+}

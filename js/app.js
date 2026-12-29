@@ -8,8 +8,10 @@
 //   4. Laden        Läufe aus Supabase holen
 //   5. Anmelden     das Anmeldeformular
 //   6. Bearbeiten   Sperre holen und freigeben
-//   7. Erfassen     Formular für einen neuen Lauf
-//   8. Start        hier geht es los
+//   7. Formular     einen Lauf erfassen oder ändern
+//   8. Wischen      nach rechts = ändern, nach links = löschen
+//   9. Live         automatisch aktualisieren, wenn sich in Calc etwas ändert
+//  10. Start        hier geht es los
 //
 // 'use strict' macht den Browser strenger: Ein vertippter Variablenname
 // gibt dann eine Fehlermeldung, statt still eine neue Variable anzulegen.
@@ -102,6 +104,10 @@ function laufElement(lauf) {
   // Kopie der Vorlage. true = mit allem, was darin steckt.
   const kopie = vorlage.content.cloneNode(true);
 
+  // Die id am <li> merken, damit wir beim Wischen wissen, welcher Lauf es ist.
+  // Im HTML wird daraus data-id="...".
+  kopie.querySelector('li').dataset.id = lauf.id;
+
   // [data-feld="..."] sucht das Element mit diesem Attribut, nur in der Kopie.
   // textContent setzt reinen Text. Zeichen wie < werden dabei nie als HTML gelesen.
   // a ?? b bedeutet: nimm a, ausser a ist null, dann nimm b.
@@ -191,13 +197,22 @@ async function laeufeHolen() {
 
 // Holt die Läufe und zeigt sie an. Geht etwas schief, erscheint eine Meldung.
 // Die Antwort ist true (hat geklappt) oder false (Fehler).
+// Alle Läufe, wie sie zuletzt geladen wurden. Das Wischen schlägt hier nach.
+let geladeneLaeufe = [];
+
+// Übernimmt frisch geholte Läufe: merken, anzeigen, Vorschläge erneuern.
+function laeufeUebernehmen(laeufe) {
+  geladeneLaeufe = laeufe;
+  listeZeigen(laeufe);
+  vorschlaegeFuellen('strecke', laeufe);
+  vorschlaegeFuellen('wetter', laeufe);
+}
+
 async function laden() {
   // melden('Läufe werden geladen ...');
   try {
     const laeufe = await laeufeHolen();
-    listeZeigen(laeufe);
-    vorschlaegeFuellen('strecke', laeufe);
-    vorschlaegeFuellen('wetter', laeufe);
+    laeufeUebernehmen(laeufe);
 
     if (laeufe.length === 0) {
       // Der Zeilenschutz meldet keinen Fehler, er liefert einfach nichts.
@@ -227,6 +242,9 @@ function fehlerText(fehler) {
   }
   if (fehler.code === 'JX001') {   // unser eigener Code aus 03_erfassen.sql
     return 'Die Sperre gehört nicht mehr der App. Es wurde nichts gespeichert.';
+  }
+  if (fehler.code === 'JX002') {   // aus 04_aendern_loeschen.sql
+    return 'Diesen Lauf gibt es in der Datenbank nicht mehr. Es wurde nichts gespeichert.';
   }
   if (fehler.message.includes('fetch')) {   // fetch = Anfrage ins Internet
     return 'Keine Verbindung zu Supabase. Bitte Internet und die Adresse in konfig.js prüfen.';
@@ -265,6 +283,7 @@ document.querySelector('#anmeldung').addEventListener('submit', async (ereignis)
   passwort.value = '';   // das Passwort nicht im Feld stehen lassen
   ansichtZeigen(true);
   await laden();
+  liveStarten();
 });
 
 
@@ -289,6 +308,7 @@ function bearbeitungSetzen(aktiv) {
   inBearbeitung = aktiv;
   bearbeitenKnopf.textContent = aktiv ? 'Bearbeitung beenden' : 'Bearbeitung starten';
   document.querySelector('#neu-bereich').hidden = !aktiv;
+  liste.classList.toggle('bearbeitbar', aktiv);   // Klasse setzen oder entfernen
 }
 
 // Holt die Sperre. Die Antwort ist true (bekommen) oder false (nicht bekommen,
@@ -318,17 +338,16 @@ async function bearbeitungStarten() {
   const bekommen = await sperreHolen();
   if (!bekommen) return;
 
-  melden('');   // eine alte Meldung wie "Gesperrt" ausblenden
-  bearbeitungSetzen(true);
-
-  // Neu laden, damit wir sicher den neusten Stand bearbeiten.
-  // Calc könnte seit dem letzten Laden etwas geändert haben.
-  /*
+  // Neu laden, damit wir sicher den neusten Stand bearbeiten: Calc könnte seit dem
+  // letzten Laden etwas geändert haben. Klappt das nicht, geben wir die Sperre
+  // zurück. Der Grund steht dann schon in der Meldung.
   const geladen = await laden();
-  if (geladen) {
-    melden('Bearbeitung läuft. Calc ist solange gesperrt.');
+  if (!geladen) {
+    await db.rpc('app_sperre_freigeben');
+    return;
   }
-    */
+
+  bearbeitungSetzen(true);
 }
 
 async function bearbeitungBeenden() {
@@ -357,14 +376,23 @@ bearbeitenKnopf.addEventListener('click', async () => {
 
 
 // ------------------------------------------------------------------
-// 7. ERFASSEN
-// Ablauf: "Neuer Lauf" -> Formular ausfüllen -> "Speichern".
+// 7. FORMULAR
+// Neu:    "Neuer Lauf" -> leeres Formular -> "Speichern"
+// Ändern: nach rechts wischen -> ausgefülltes Formular -> "Speichern"
 // Jeder Lauf wird sofort gespeichert, nicht erst beim Beenden der Bearbeitung.
 // ------------------------------------------------------------------
 const laufFormular = document.querySelector('#lauf-formular');
 
+// Der Lauf, der gerade geändert wird. null = es wird ein neuer erfasst.
+let geaenderterLauf = null;
+
+// So weit war die Liste gescrollt, bevor das Formular aufging.
+let scrollStand = 0;
+
 // Zeigt entweder das Formular oder die Liste.
 function formularZeigen(offen) {
+  if (offen) scrollStand = window.scrollY;
+
   laufFormular.hidden = !offen;
   liste.hidden = offen;
   document.querySelector('#neu-bereich').hidden = offen;
@@ -372,6 +400,10 @@ function formularZeigen(offen) {
   // Solange das Formular offen ist, lässt sich die Bearbeitung nicht beenden.
   // Sonst wären halb ausgefüllte Angaben mit einem Tipp verloren.
   bearbeitenKnopf.disabled = offen;
+
+  // Formular: ganz nach oben. Liste: zurück an die Stelle von vorher.
+  // 'instant' = sofort. Bootstrap würde sonst sichtbar dorthin fahren.
+  window.scrollTo({ top: offen ? 0 : scrollStand, behavior: 'instant' });
 }
 
 // Das heutige Datum in der Form, die <input type="date"> braucht: '2026-12-28'
@@ -608,14 +640,40 @@ function laufAusFormular() {
 
 // --- Knöpfe ---
 
-document.querySelector('#neu').addEventListener('click', () => {
+// Öffnet das Formular: leer für einen neuen Lauf (lauf = null), sonst ausgefüllt.
+function formularOeffnen(lauf) {
+  geaenderterLauf = lauf;
   laufFormular.reset();                                   // alle Felder leeren
   fehlerAufheben();                                       // alten Fehler vergessen
-  vorzeichenSetzen(false);                                // Temperatur beginnt mit +
-  document.querySelector('#datum').value = heute();       // Vorschlag: heute
+
+  if (lauf === null) {
+    vorzeichenSetzen(false);                              // Temperatur beginnt mit +
+    document.querySelector('#datum').value = heute();     // Vorschlag: heute
+  } else {
+    formularFuellen(lauf);
+  }
   formularZeigen(true);
-  window.scrollTo(0, 0);                                  // ganz nach oben
-});
+}
+
+// Schreibt die Werte eines Laufs in die Felder. ?? '' : null wird zu leerem Text.
+function formularFuellen(lauf) {
+  // elements.datum ist das Feld mit name="datum"
+  const felder = laufFormular.elements;
+  felder.datum.value = lauf.datum;
+  felder.strecke.value = lauf.strecke ?? '';
+  felder.startzeit.value = (lauf.startzeit ?? '').slice(0, 5);   // '12:30:00' -> '12:30'
+  felder.wetter.value = lauf.wetter ?? '';
+  felder.zwischenzeit.value = lauf.zwischenzeit ?? '';
+  felder.dauer.value = lauf.dauer ?? '';
+  felder.sonstiges.value = lauf.sonstiges ?? '';
+
+  // Temperatur: Vorzeichen in den Knopf, Zahl ohne Vorzeichen ins Feld.
+  // Math.abs macht aus -5 eine 5.
+  felder.temp_c.value = lauf.temp_c === null ? '' : Math.abs(lauf.temp_c);
+  vorzeichenSetzen(lauf.temp_c < 0);
+}
+
+document.querySelector('#neu').addEventListener('click', () => formularOeffnen(null));
 
 document.querySelector('#abbrechen').addEventListener('click', () => {
   melden('');
@@ -624,6 +682,19 @@ document.querySelector('#abbrechen').addEventListener('click', () => {
 
 // Speichert den Lauf. Die Antwort ist true (gespeichert) oder false.
 async function laufSpeichern() {
+  if (geaenderterLauf !== null) {
+    // Ändern: Hier holen wir die Sperre NICHT neu. Ist sie verloren gegangen, hat
+    // Calc den Lauf vielleicht inzwischen geändert, und wir würden das überschreiben.
+    // Die Datenbank lehnt dann ab (JX001).
+    const { error } = await db.rpc('app_lauf_aendern', {
+      p_id: geaenderterLauf.id,
+      p_lauf: laufAusFormular(),
+    });
+    if (error) melden(fehlerText(error));
+    return !error;
+  }
+
+  // Neuer Lauf:
   // Sperre bestätigen. Lag das Handy lange herum, könnte sie abgelaufen sein.
   const bekommen = await sperreHolen();
   if (!bekommen) return false;
@@ -669,7 +740,196 @@ laufFormular.addEventListener('submit', async (ereignis) => {
 
 
 // ------------------------------------------------------------------
-// 8. START
+// 8. WISCHEN
+// Nach rechts = ändern (Stift), nach links = löschen (Mülleimer).
+//
+// Ein Wisch besteht aus drei Ereignissen:
+//   pointerdown   Finger (oder Maustaste) geht runter
+//   pointermove   er bewegt sich, das kommt viele Male
+//   pointerup     er wird losgelassen
+// "pointer" steht für Finger, Maus oder Stift. Darum geht es auch am PC mit der Maus.
+// ------------------------------------------------------------------
+
+const SCHWELLE = 90;   // so viele Pixel muss man wischen, damit etwas passiert
+
+// Der graue Balken, einmal aus der Vorlage erzeugt.
+const balken = document.querySelector('#wisch-balken').content.firstElementChild.cloneNode(true);
+
+// Die zwei Symbole darin: zuerst der Stift, zuletzt der Mülleimer.
+const stift = balken.firstElementChild;
+const muelleimer = balken.lastElementChild;
+
+// Alles über den laufenden Wisch. null = es wird gerade nicht gewischt.
+let wisch = null;
+
+liste.addEventListener('pointerdown', (ereignis) => {
+  // Nur während der Bearbeitung, nur der erste Finger, nur die linke Maustaste
+  if (!inBearbeitung || !ereignis.isPrimary || ereignis.button !== 0) return;
+
+  // target ist das Element unter dem Finger, closest sucht von dort aus das <li>.
+  const li = ereignis.target.closest('li');
+  if (li === null) return;
+
+  wisch = {
+    li: li,
+    inhalt: li.querySelector('[data-feld="inhalt"]'),
+    startX: ereignis.clientX,
+    startY: ereignis.clientY,
+    weg: 0,          // Pixel nach rechts (positiv) oder links (negativ)
+    aktiv: false,    // steht schon fest, dass es ein Wisch ist?
+  };
+});
+
+liste.addEventListener('pointermove', (ereignis) => {
+  if (wisch === null) return;
+
+  const x = ereignis.clientX - wisch.startX;
+  const y = ereignis.clientY - wisch.startY;
+
+  if (!wisch.aktiv) {
+    // Die ersten 10 Pixel entscheiden: eher waagrecht (Wisch) oder senkrecht (Scrollen)?
+    // Math.abs = Betrag, also ohne Vorzeichen.
+    if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
+    if (Math.abs(y) >= Math.abs(x)) {
+      wisch = null;
+      return;
+    }
+    wisch.aktiv = true;
+    wisch.inhalt.classList.remove('gleiten');       // folgt dem Finger ohne Verzögerung
+    wisch.li.prepend(balken);                       // Balken hinter diesen Lauf legen
+    liste.setPointerCapture(ereignis.pointerId);    // auch ausserhalb der Liste weiter melden
+  }
+
+  // Nur das passende Symbol zeigen. toggle setzt die Klasse, wenn die Bedingung
+  // stimmt, und entfernt sie sonst. "invisible" (Bootstrap) macht unsichtbar, lässt
+  // aber den Platz frei, damit das andere Symbol auf seiner Seite bleibt.
+  stift.classList.toggle('invisible', x < 0);        // nach links: kein Stift
+  muelleimer.classList.toggle('invisible', x > 0);   // nach rechts: kein Mülleimer
+
+  wisch.weg = x;
+  wisch.inhalt.style.transform = `translateX(${x}px)`;   // Vorderseite verschieben
+});
+
+liste.addEventListener('pointerup', async () => {
+  const fertig = wisch;
+  wisch = null;
+  if (fertig === null || !fertig.aktiv) return;   // nur ein Tipp, kein Wisch
+
+  // dataset.id ist Text, lauf.id eine Zahl. Number macht sie vergleichbar.
+  const lauf = geladeneLaeufe.find((einer) => einer.id === Number(fertig.li.dataset.id));
+
+  if (fertig.weg > SCHWELLE) {
+    zurueckgleiten(fertig.inhalt);
+    formularOeffnen(lauf);
+  } else if (fertig.weg < -SCHWELLE) {
+    // Der Lauf bleibt verschoben, bis das Fenster beantwortet ist.
+    const ja = await loeschenBestaetigen(lauf);
+    if (ja) await laufLoeschen(lauf);
+    zurueckgleiten(fertig.inhalt);
+  } else {
+    zurueckgleiten(fertig.inhalt);                 // zu wenig weit: nichts tun
+  }
+});
+
+// pointercancel: Der Browser bricht ab, zum Beispiel weil er selbst scrollt.
+liste.addEventListener('pointercancel', () => {
+  if (wisch !== null) zurueckgleiten(wisch.inhalt);
+  wisch = null;
+});
+
+function zurueckgleiten(inhalt) {
+  inhalt.classList.add('gleiten');   // siehe css/stil.css
+  inhalt.style.transform = '';       // Verschiebung aufheben
+}
+
+// Öffnet das Fenster und wartet auf die Antwort: true = löschen.
+function loeschenBestaetigen(lauf) {
+  const fenster = document.querySelector('#loeschen-fenster');
+  document.querySelector('#loeschen-text').textContent =
+    `${datumText(lauf.datum)} · ${lauf.strecke ?? '-'} · ${dauerText(lauf.dauer)}`;
+  fenster.returnValue = '';   // Antwort vom letzten Mal vergessen
+  fenster.showModal();
+
+  // Ein Promise ist ein Versprechen auf einen späteren Wert. await wartet darauf.
+  // Eingelöst wird es, wenn das Fenster schliesst. returnValue ist der value des
+  // gedrückten Knopfs. Die Zurück-Taste zählt wie Abbrechen.
+  return new Promise((einloesen) => {
+    fenster.addEventListener('close', () => einloesen(fenster.returnValue === 'ja'), { once: true });
+  });
+}
+
+async function laufLoeschen(lauf) {
+  const { error } = await db.rpc('app_lauf_loeschen', { p_id: lauf.id });
+  if (error) {
+    melden(fehlerText(error));
+    window.scrollTo(0, 0);   // zur Meldung scrollen
+    return;
+  }
+  await laden();
+}
+
+
+// ------------------------------------------------------------------
+// 9. LIVE
+// Speichert Calc etwas, meldet Supabase das der App, und sie lädt die Liste neu.
+// Dafür bleibt eine Verbindung offen (WebSocket). Das ist wie ein Telefongespräch,
+// in dem auch Supabase von sich aus etwas sagen kann. Eine normale Anfrage ist
+// dagegen wie ein Brief: Antwort gibt es nur, wenn die App zuerst schreibt.
+// Die Tabelle ist in sql/05_live.sql dafür freigegeben.
+// ------------------------------------------------------------------
+
+// Lädt die Liste im Hintergrund neu. Anders als laden() zeigt diese Funktion keine
+// Fehler an: Klappt es gerade nicht, bleibt einfach die bisherige Liste stehen.
+async function stillAktualisieren() {
+  // Nicht während der Bearbeitung (dann kann Calc ohnehin nichts ändern) und nur,
+  // wenn die Liste überhaupt zu sehen ist.
+  if (inBearbeitung || liste.hidden) return;
+
+  try {
+    const laeufe = await laeufeHolen();
+    // Nochmals prüfen: Während des Wartens könnte die Bearbeitung begonnen haben.
+    if (inBearbeitung) return;
+    laeufeUebernehmen(laeufe);
+    if (laeufe.length > 0) melden('');   // eine alte Meldung ist jetzt überholt
+  } catch (fehler) {
+    console.warn('Aktualisieren hat nicht geklappt:', fehler);
+  }
+}
+
+// Ändert Calc zehn Läufe auf einmal, kommen zehn Meldungen kurz nacheinander. Wir
+// wollen aber nur einmal laden. Darum warten wir nach jeder Meldung eine halbe
+// Sekunde, und jede neue Meldung beginnt die Wartezeit von vorne.
+let wartezeit = null;
+
+function aktualisierungPlanen() {
+  clearTimeout(wartezeit);                                 // bisherige Wartezeit abbrechen
+  wartezeit = setTimeout(stillAktualisieren, 500);         // neue starten (Millisekunden)
+}
+
+// Öffnet die Verbindung. Danach läuft alles von selbst.
+function liveStarten() {
+  db.channel('laeufe-live')                                // Name frei gewählt
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'laeufe' },   // * = neu, geändert, gelöscht
+      aktualisierungPlanen,
+    )
+    .subscribe((zustand) => {
+      // SUBSCRIBED heisst "Verbindung steht". Das kommt auch nach einem Unterbruch.
+      // Was wir dazwischen verpasst haben, holen wir hier nach.
+      if (zustand === 'SUBSCRIBED') aktualisierungPlanen();
+    });
+}
+
+// Android trennt die Verbindung, wenn die App eine Weile im Hintergrund ist. Darum
+// laden wir auch neu, sobald man sie wieder nach vorne holt.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') aktualisierungPlanen();
+});
+
+
+// ------------------------------------------------------------------
+// 10. START
 // Bis hierher wurde nur beschrieben, WIE etwas geht. Erst der Aufruf ganz unten tut es.
 // ------------------------------------------------------------------
 async function start() {
@@ -691,6 +951,7 @@ async function start() {
     // Klappt es nicht, ist das hier kein Problem, deshalb prüfen wir keinen Fehler.
     await db.rpc('app_sperre_freigeben');
     await laden();
+    liveStarten();
   }
 }
 
