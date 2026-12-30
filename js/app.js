@@ -174,10 +174,10 @@ async function laeufeHolen() {
   // while (true) wiederholt, bis return die Funktion beendet.
   while (true) {
     // Entspricht in SQL:
-    //   SELECT id, datum, ... FROM laeufe
+    //   SELECT id, datum, ... FROM laufen
     //   ORDER BY datum DESC, startzeit DESC NULLS LAST, id DESC
     const { data, error } = await db
-      .from('laeufe')
+      .from('laufen')
       .select('id, datum, strecke, startzeit, wetter, temp_c, zwischenzeit, dauer, sonstiges')
       .order('datum', { ascending: false })
       .order('startzeit', { ascending: false, nullsFirst: false })
@@ -621,7 +621,7 @@ function textOderNull(text) {
   return sauber === '' ? null : sauber;
 }
 
-// Macht aus dem Formular ein Objekt mit denselben Namen wie in der Tabelle laeufe.
+// Macht aus dem Formular ein Objekt mit denselben Namen wie in der Tabelle laufen.
 function laufAusFormular() {
   // FormData sammelt alle Felder ein. get('datum') liefert das Feld name="datum".
   const werte = new FormData(laufFormular);
@@ -908,10 +908,10 @@ function aktualisierungPlanen() {
 
 // Öffnet die Verbindung. Danach läuft alles von selbst.
 function liveStarten() {
-  db.channel('laeufe-live')                                // Name frei gewählt
+  db.channel('laufen-live')                                // Name frei gewählt
     .on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'laeufe' },   // * = neu, geändert, gelöscht
+      { event: '*', schema: 'public', table: 'laufen' },   // * = neu, geändert, gelöscht
       aktualisierungPlanen,
     )
     .subscribe((zustand) => {
