@@ -431,7 +431,7 @@ async function blattOeffnen(neuesBlatt) {
   if (history.state !== 'blatt') history.pushState('blatt', '');
 
   blatt = neuesBlatt;
-  blattMerken();
+  seiteMerken(blatt.tabelle);
   melden('');
   blattAnzeigen();
 
@@ -447,22 +447,24 @@ async function blattOeffnen(neuesBlatt) {
   await laden();
 }
 
-// Merkt sich das Blatt im Browser, damit die App beim nächsten Start dort weitermacht.
+// Merkt sich im Browser, wo man zuletzt war, damit die App beim nächsten Start dort
+// weitermacht. name ist die Tabelle eines Blatts oder 'start' für die Startseite.
 // try/catch: Manche Browser verbieten das Speichern. Dann geht es eben ohne.
-function blattMerken() {
+function seiteMerken(name) {
   try {
-    localStorage.setItem('joxcel-blatt', blatt.tabelle);
+    localStorage.setItem('joxcel-seite', name);
   } catch (fehler) {
-    console.warn('Blatt nicht gemerkt:', fehler);
+    console.warn('Seite nicht gemerkt:', fehler);
   }
 }
 
-// Holt das gemerkte Blatt. Gibt es keines, ist die Antwort null.
+// Holt das gemerkte Blatt. War man zuletzt auf der Startseite oder ist noch nichts
+// gemerkt, gibt es in BLAETTER keinen passenden Eintrag, und die Antwort ist null.
 function gemerktesBlattHolen() {
   try {
-    return BLAETTER[localStorage.getItem('joxcel-blatt')] ?? null;
+    return BLAETTER[localStorage.getItem('joxcel-seite')] ?? null;
   } catch (fehler) {
-    console.warn('Gemerktes Blatt nicht lesbar:', fehler);
+    console.warn('Gemerkte Seite nicht lesbar:', fehler);
     return null;
   }
 }
@@ -514,6 +516,7 @@ function startseiteZeigen() {
   liste.hidden = true;
   document.querySelector('#neu-bereich').hidden = true;
   startseite.hidden = false;
+  seiteMerken('start');
   melden('');
 
   // Ohne Blatt am <body> gelten die grauen Farben aus css/stil.css.
@@ -605,8 +608,8 @@ function anmeldungZeigen() {
   bearbeitenKnopf.hidden = true;
 }
 
-// Ab hier ist man angemeldet: das letzte Blatt öffnen. Gibt es noch keines, zum
-// Beispiel beim allerersten Mal, erscheint die Startseite.
+// Ab hier ist man angemeldet: dort weitermachen, wo man zuletzt war. Das ist ein Blatt
+// oder die Startseite. Sie erscheint auch, wenn noch nichts gemerkt ist.
 async function nachAnmeldung() {
   document.querySelector('#anmeldung').hidden = true;
   titel.disabled = false;
