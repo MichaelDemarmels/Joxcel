@@ -47,24 +47,40 @@
 <body>
 
   <!-- KOPFZEILE
-       navbar             fertige Kopfzeile von Bootstrap
-       sticky-top         bleibt beim Scrollen oben stehen
-       bg-body-tertiary   hellgrauer Hintergrund (bg = background)
-       border-bottom      feine Linie am unteren Rand -->
-  <header class="navbar sticky-top bg-body-tertiary border-bottom">
+       navbar          fertige Kopfzeile von Bootstrap
+       sticky-top      bleibt beim Scrollen oben stehen
+       border-bottom   feine Linie am unteren Rand
+       leiste          unsere eigene Klasse: Farbe des gewählten Blatts (css/stil.css) -->
+  <header class="navbar sticky-top border-bottom leiste">
 
     <!-- container-fluid: Behälter über die ganze Breite
          px-3: Innenabstand links und rechts, Stufe 3 (= 1rem), gleich wie bei den Läufen -->
     <div class="container-fluid px-3">
 
-      <!-- navbar-brand: Schrift für den Namen der App
-           mb-0: kein Abstand nach unten (m = margin, b = bottom, 0 = keiner) -->
-      <h1 class="navbar-brand mb-0">Joxcel</h1>
+      <!-- BLATTAUSWAHL: Der Titel ist ein Knopf, der eine Liste aufklappt.
+           dropdown          Behälter; die Liste richtet sich an ihm aus
+           navbar-brand      Schrift für den Titel
+           fw-semibold       halbfett (fw = font-weight)
+           px-0              kein Innenabstand seitlich, damit er genau über den Läufen steht
+           dropdown-toggle   der kleine Pfeil daneben (setzt JavaScript nach der Anmeldung)
+           dropdown-menu     die Liste. Sie erscheint erst mit der Klasse "show"
+           data-bs-popper    sagt Bootstrap: direkt unter dem Titel anzeigen
+           data-blatt        unsere Angabe, welches Blatt gemeint ist (siehe BLAETTER in app.js)
+           Vor der Anmeldung steht hier "Joxcel", und der Knopf ist gesperrt. -->
+      <div class="dropdown">
+        <h1 class="mb-0 lh-1">
+          <button id="titel" type="button" class="navbar-brand fw-semibold me-0 px-0 border-0 bg-transparent" aria-expanded="false" disabled>Joxcel</button>
+        </h1>
+        <div id="blatt-menue" class="dropdown-menu" data-bs-popper="static">
+          <button type="button" class="dropdown-item" data-blatt="laufen">Laufen</button>
+          <button type="button" class="dropdown-item" data-blatt="schwimmen">Schwimmen</button>
+        </div>
+      </div>
 
       <!-- Startet und beendet die Bearbeitung. Die Beschriftung wechselt JavaScript.
-           btn: Knopf · btn-sm: klein · btn-outline-secondary: nur Umriss, grau
+           btn: Knopf · btn-sm: klein · btn-outline-blatt: nur Umriss, in der Farbe des Blatts
            hidden: unsichtbar, bis man angemeldet ist -->
-      <button id="bearbeiten" type="button" class="btn btn-sm btn-outline-secondary" hidden>Bearbeitung starten</button>
+      <button id="bearbeiten" type="button" class="btn btn-sm btn-outline-blatt" hidden>Bearbeitung starten</button>
     </div>
   </header>
 
@@ -105,9 +121,13 @@
 
 
 
-    <!-- FORMULAR für einen Lauf
+    <!-- FORMULAR für einen Lauf oder einen Schwumm
          name="..." ist bei jedem Feld der Name der Spalte in der Datenbank.
          Darüber liest JavaScript die Werte aus.
+
+         data-nur="laufen" oder data-nur="schwimmen": Dieses Feld gehört nur zu einem
+         Blatt. JavaScript blendet die Felder des anderen Blatts aus (siehe
+         felderAuswaehlen in app.js). Felder ohne data-nur gibt es auf beiden.
 
          Das Raster (Grid) von Bootstrap teilt jede Zeile in 12 Spalten:
          row     eine Rasterzeile; was nicht mehr Platz hat, rutscht auf die nächste
@@ -117,7 +137,7 @@
 
          novalidate: Der Browser zeigt keine eigenen Sprechblasen. Die Fehler meldet
                      app.js, siehe eingabenPruefen() -->
-    <form id="lauf-formular" class="p-3" novalidate hidden>
+    <form id="formular" class="p-3" novalidate hidden>
       <div class="row g-3">
 
         <div class="col-6">
@@ -140,7 +160,7 @@
           <input id="startzeit" name="startzeit" type="text" inputmode="numeric" placeholder="00:00" autocomplete="off" class="form-control" data-ziffern="4">
         </div>
 
-        <div class="col-12">
+        <div class="col-12" data-nur="laufen">
           <label for="strecke" class="form-label">Strecke</label>
           <!-- VORSCHLÄGE: list="..." verbindet das Feld mit der <datalist> darunter.
                Beim Tippen zeigt der Browser die passenden Einträge daraus an.
@@ -151,24 +171,43 @@
           <datalist id="vorschlaege-strecke"></datalist>
         </div>
 
-        <div class="col-6">
+        <div class="col-6" data-nur="laufen">
           <label for="wetter" class="form-label">Wetter</label>
           <input id="wetter" name="wetter" type="text" list="vorschlaege-wetter" autocomplete="off" class="form-control">
           <datalist id="vorschlaege-wetter"></datalist>
         </div>
 
-        <div class="col-6">
+        <div class="col-6" data-nur="laufen">
           <label for="temp_c" class="form-label">Temperatur (°C)</label>
           <!-- input-group: verbindet Knopf und Feld zu einem Element.
                Der Knopf wechselt zwischen + und −, weil manche Zahlentastaturen am
                Handy kein Minus haben.
                aria-label: Name des Knopfs für Vorleseprogramme -->
           <div class="input-group">
-            <button id="vorzeichen" type="button" class="btn btn-outline-secondary" aria-label="Vorzeichen wechseln">+</button>
+            <button id="vorzeichen" type="button" class="btn btn-outline-blatt" aria-label="Vorzeichen wechseln">+</button>
             <!-- type="number": Zahlentastatur · step="1": nur ganze Zahlen erlaubt
                  min="0": Das Minus steht im Knopf, die Zahl selbst ist nie negativ -->
             <input id="temp_c" name="temp_c" type="number" min="0" step="1" class="form-control">
           </div>
+        </div>
+
+        <div class="col-12" data-nur="schwimmen">
+          <label for="ort" class="form-label">Ort</label>
+          <input id="ort" name="ort" type="text" list="vorschlaege-ort" autocomplete="off" class="form-control">
+          <datalist id="vorschlaege-ort"></datalist>
+        </div>
+
+        <div class="col-6" data-nur="schwimmen">
+          <label for="distanz_m" class="form-label">Distanz (m)</label>
+          <!-- inputmode="numeric": Zahlentastatur ohne Komma, denn hier gibt es nur
+               ganze Meter -->
+          <input id="distanz_m" name="distanz_m" type="number" inputmode="numeric" min="0" step="1" class="form-control">
+        </div>
+
+        <div class="col-6" data-nur="schwimmen">
+          <label for="technik" class="form-label">Technik</label>
+          <input id="technik" name="technik" type="text" list="vorschlaege-technik" autocomplete="off" class="form-control">
+          <datalist id="vorschlaege-technik"></datalist>
         </div>
 
         <div class="col-6">
@@ -176,24 +215,36 @@
           <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
         </div>
 
-        <div class="col-6">
+        <div class="col-6" data-nur="laufen">
           <label for="dauer" class="form-label">Endzeit</label>
           <input id="dauer" name="dauer" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
         </div>
 
-        <div class="col-12">
+        <div class="col-12" data-nur="laufen">
           <label for="sonstiges" class="form-label">Sonstiges</label>
           <!-- textarea: Textfeld mit mehreren Zeilen -->
           <textarea id="sonstiges" name="sonstiges" rows="2" class="form-control"></textarea>
         </div>
 
+        <!-- Die Endzeit gibt es zweimal, weil die Spalte beim Laufen "dauer" heisst und
+             beim Schwimmen "endzeit". Zu sehen ist immer nur eines der beiden Felder. -->
+        <div class="col-6" data-nur="schwimmen">
+          <label for="endzeit" class="form-label">Endzeit</label>
+          <input id="endzeit" name="endzeit" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
+        </div>
+
+        <div class="col-12" data-nur="schwimmen">
+          <label for="kommentar" class="form-label">Kommentar</label>
+          <textarea id="kommentar" name="kommentar" rows="2" class="form-control"></textarea>
+        </div>
+
         <!-- type="button" bei Abbrechen ist wichtig: Sonst würde auch dieser Knopf
              das Formular abschicken. -->
         <div class="col-6">
-          <button id="abbrechen" type="button" class="btn btn-outline-secondary w-100">Abbrechen</button>
+          <button id="abbrechen" type="button" class="btn btn-outline-blatt w-100">Abbrechen</button>
         </div>
         <div class="col-6">
-          <button id="speichern" type="submit" class="btn btn-secondary w-100">Speichern</button>
+          <button id="speichern" type="submit" class="btn btn-blatt w-100">Speichern</button>
         </div>
 
       </div>
@@ -216,10 +267,10 @@
        wir selbst gewählt (alles mit data- am Anfang ist frei). So bleibt getrennt:
        class = Aussehen, data-feld = Inhalt.
        ============================================================ -->
-  <template id="vorlage-lauf">
+  <template id="vorlage-eintrag">
     <!-- Ein Lauf besteht aus zwei Ebenen, damit man ihn zur Seite wischen kann:
            <li>      der feste Platz in der Liste. Hinten liegt beim Wischen der
-                     graue Balken (Vorlage "wisch-balken" weiter unten)
+                     farbige Balken (Vorlage "wisch-balken" weiter unten)
            inhalt    die Vorderseite mit dem Text. Nur sie bewegt sich
          p-0               kein Innenabstand, damit der Balken bis an den Rand reicht
          overflow-hidden   was über den Platz hinausragt, wird abgeschnitten
@@ -237,11 +288,12 @@
         <div class="d-flex justify-content-between align-items-baseline gap-3">
 
           <!-- h6: sieht aus wie eine kleine Überschrift, bleibt inhaltlich aber eine <h2>.
-               mb-1: kleiner Abstand nach unten -->
-          <h2 class="h6 mb-1" data-feld="strecke"></h2>
+               mb-1: kleiner Abstand nach unten
+               text-blatt: unsere eigene Klasse, dunkle Farbe des Blatts (css/stil.css) -->
+          <h2 class="h6 mb-1 text-blatt" data-feld="titel"></h2>
 
           <!-- fw-semibold: halbfett (fw = font-weight) -->
-          <span class="fw-semibold" data-feld="dauer"></span>
+          <span class="fw-semibold text-blatt" data-feld="endzeit"></span>
         </div>
 
         <!-- Zweite Zeile: Datum, Startzeit, Wetter, Temperatur, Zwischenzeit.
@@ -250,21 +302,21 @@
         <p class="mb-0 small text-body-secondary" data-feld="details"></p>
 
         <!-- Dritte Zeile: Bemerkung. Ohne Bemerkung entfernt JavaScript diese Zeile. -->
-        <p class="mb-0 small text-body-secondary" data-feld="sonstiges"></p>
+        <p class="mb-0 small text-body-secondary" data-feld="bemerkung"></p>
       </div>
     </li>
   </template>
 
-  <!-- GRAUER BALKEN hinter einem Lauf. Es gibt ihn nur einmal: JavaScript hängt ihn
+  <!-- FARBIGER BALKEN hinter einem Eintrag. Es gibt ihn nur einmal: JavaScript hängt ihn
        beim Wischen an den Lauf, den man gerade bewegt.
          position-absolute top-0 bottom-0 start-0 end-0   füllt den ganzen Platz aus
-         bg-secondary text-white    grau mit weissen Symbolen
+         bg-blatt text-white        Farbe des Blatts mit weissen Symbolen
          justify-content-between    Stift ganz links, Mülleimer ganz rechts
        Wischt man nach rechts, kommt links der Stift zum Vorschein, und umgekehrt.
        Die Symbole stammen aus "Bootstrap Icons". <svg> ist ein Bild aus Linien, das
        direkt im HTML steht. fill="currentColor" = gleiche Farbe wie der Text. -->
   <template id="wisch-balken">
-    <div class="position-absolute top-0 bottom-0 start-0 end-0 px-4 bg-secondary text-white d-flex justify-content-between align-items-center">
+    <div class="position-absolute top-0 bottom-0 start-0 end-0 px-4 bg-blatt text-white d-flex justify-content-between align-items-center">
       <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" viewBox="0 0 16 16">
         <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
       </svg>
@@ -275,28 +327,30 @@
     </div>
   </template>
 
-  <!-- FENSTER zur Bestätigung. <dialog> ist ein eigenes HTML-Element für Fenster:
+  <!-- FENSTER zur Bestätigung, zum Beispiel vor dem Löschen. Titel, Text und die
+       Beschriftung des rechten Knopfs setzt JavaScript, siehe nachfragen() in app.js.
+       <dialog> ist ein eigenes HTML-Element für Fenster:
        Es liegt über der Seite, und der Rest ist solange gesperrt.
        method="dialog": Die Knöpfe schicken nichts ab, sie schliessen nur das Fenster.
        value: Daran erkennt JavaScript, welcher Knopf gedrückt wurde. -->
-  <dialog id="loeschen-fenster" class="border rounded-3 p-3">
-    <h2 class="h6">Lauf löschen?</h2>
-    <p id="loeschen-text" class="small text-body-secondary"></p>
+  <dialog id="fenster" class="border rounded-3 p-3">
+    <h2 id="fenster-titel" class="h6 text-blatt"></h2>
+    <p id="fenster-text" class="small text-body-secondary"></p>
     <form method="dialog" class="d-flex gap-3">
-      <button value="nein" class="btn btn-outline-secondary w-50">Abbrechen</button>
-      <button value="ja" class="btn btn-secondary w-50">Löschen</button>
+      <button value="nein" class="btn btn-outline-blatt w-50">Abbrechen</button>
+      <button id="fenster-ja" value="ja" class="btn btn-blatt w-50"></button>
     </form>
   </dialog>
 
     <!-- NEUER LAUF: Leiste am unteren Bildschirmrand, nur während der Bearbeitung.
          sticky-bottom      Gegenstück zu sticky-top: bleibt beim Scrollen unten stehen
-         bg-body-tertiary   gleiches Grau wie die Kopfzeile; ohne Hintergrund würden
+         leiste             gleiche Farbe wie die Kopfzeile; ohne Hintergrund würden
                             die Läufe durchscheinen
          border-top         feine Linie am oberen Rand
          Die Leiste steht im HTML NACH der Liste. So hat sie ganz am Schluss ihren
          eigenen Platz und verdeckt den letzten Lauf nicht. -->
-    <div id="neu-bereich" class="sticky-bottom bg-body-tertiary border-top p-3" hidden>
-      <button id="neu" type="button" class="btn btn-secondary w-100">Neuer Lauf</button>
+    <div id="neu-bereich" class="sticky-bottom border-top p-3 leiste" hidden>
+      <button id="neu" type="button" class="btn btn-blatt w-100">Neuer Lauf</button>
     </div>
     
   <!-- JavaScript. Es steht am Schluss, damit Liste und Vorlage schon vorhanden

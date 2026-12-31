@@ -8,14 +8,116 @@
 
 
 /* ------------------------------------------------------------------
-   KNOPF: beim Drücken dunkel, nach etwa einer Sekunde wieder hell.
+   FARBEN DER BLÄTTER
+   Jedes Blatt hat vier Werte:
+     --blatt-hell   Leisten oben und unten
+     --blatt-ton    Titel, fette Angaben, Knöpfe, Wischbalken, Formularfelder
+     --blatt-rand   feine Linien an den Leisten und zwischen den Einträgen
+     --blatt-rgb    derselbe Ton wie --blatt-ton als drei Zahlen, für Durchsichtiges
+
+   JavaScript schreibt den Namen des Blatts an den <body>, zum Beispiel
+   <body data-blatt="laufen">. Dann gelten die Werte dieses Blatts, und alles,
+   was sie verwendet, wechselt die Farbe von selbst.
+   ------------------------------------------------------------------ */
+body {                       /* vor der Anmeldung: Grau */
+  --blatt-hell: var(--bs-tertiary-bg);
+  --blatt-ton: var(--bs-secondary);
+  --blatt-rand: var(--bs-border-color);
+  --blatt-rgb: var(--bs-secondary-rgb);
+}
+body[data-blatt="laufen"] {      /* Grün: dreimal derselbe Farbton, verschieden hell */
+  --blatt-hell: #b4e0b4;
+  --blatt-ton: #286928;
+  --blatt-rand: #91cb91;
+  --blatt-rgb: 40, 105, 40;        /* #286928 als Zahlen: Rot, Grün, Blau von 0 bis 255 */
+}
+body[data-blatt="schwimmen"] {   /* Blau: ebenso */
+  --blatt-hell: #bdd7ee;
+  --blatt-ton: #225e93;
+  --blatt-rand: #9abede;
+  --blatt-rgb: 34, 94, 147;        /* #225e93 als Zahlen: Rot, Grün, Blau von 0 bis 255 */
+}
+
+/* Leisten, Titel und Wischbalken */
+.leiste {
+  background: var(--blatt-hell);
+  --bs-border-color: var(--blatt-rand);   /* border-top und border-bottom lesen diese Farbe */
+}
+#titel, #titel:hover {
+  color: var(--blatt-ton);
+}
+.text-blatt {               /* fette Angaben in der Liste und im Fenster */
+  color: var(--blatt-ton);
+}
+.bg-blatt {
+  background: var(--blatt-ton);
+}
+
+/* Auswahlliste: aktuelles Blatt in seiner Farbe */
+#blatt-menue {
+  --bs-dropdown-link-active-bg: var(--blatt-hell);
+  --bs-dropdown-link-active-color: var(--blatt-ton);
+  --bs-border-color-translucent: var(--bs-gray-400);
+}
+
+/* Gefüllter Knopf, zum Beispiel "Speichern". Aufgebaut wie btn-secondary von Bootstrap. */
+.btn-blatt {
+  --bs-btn-color: white;
+  --bs-btn-bg: var(--blatt-ton);
+  --bs-btn-border-color: var(--blatt-ton);
+  --bs-btn-hover-color: white;
+  --bs-btn-hover-bg: var(--blatt-ton);
+  --bs-btn-hover-border-color: var(--blatt-ton);
+  --bs-btn-active-color: white;
+  --bs-btn-active-bg: color-mix(in srgb, var(--blatt-ton), black 20%);   /* beim Drücken 20 % dunkler */
+  --bs-btn-active-border-color: var(--blatt-ton);
+  --bs-btn-disabled-color: white;
+  --bs-btn-disabled-bg: var(--blatt-ton);
+  --bs-btn-disabled-border-color: var(--blatt-ton);
+  --bs-btn-focus-shadow-rgb: var(--blatt-rgb);
+}
+
+/* Trennlinien zwischen den Einträgen. Bootstrap liest ihre Farbe aus dieser Variable. */
+#liste {
+  --bs-list-group-border-color: var(--blatt-rand);
+}
+
+/* Formular: Beschriftungen und Rand um alle Eingabefelder */
+#formular .form-label {
+  color: var(--blatt-ton);
+  font-weight: 600;   /* halbfett, gleich wie der Titel oben links. 400 = normal, 700 = fett */
+}
+#formular .form-control {
+  border-color: var(--blatt-ton);
+}
+
+/* Ausgewähltes Eingabefeld: Rand und Schimmer in der Farbe des Blatts */
+.form-control:focus {
+  border-color: var(--blatt-rand);
+  box-shadow: 0 0 0 0.25rem rgba(var(--blatt-rgb), 0.25);
+}
+
+
+/* ------------------------------------------------------------------
+   KNOPF MIT UMRISS: beim Drücken gefüllt, nach etwa einer Sekunde wieder hell.
    Auf PC und Handy gleich.
 
    Bootstrap färbt den Knopf dunkel, solange die Maus darüber steht (:hover).
    Ein Touchscreen kennt kein "darüber stehen". Das Handy tut nach dem Antippen
    so, als bliebe die Maus dort, bis man woanders hintippt.
    ------------------------------------------------------------------ */
-.btn-outline-secondary {
+.btn-outline-blatt {
+  /* Farben: Schrift und Rand im Ton des Blatts, beim Drücken gefüllt */
+  --bs-btn-color: var(--blatt-ton);
+  --bs-btn-border-color: var(--blatt-ton);
+  --bs-btn-active-color: white;
+  --bs-btn-active-bg: var(--blatt-ton);
+  --bs-btn-active-border-color: var(--blatt-ton);
+  --bs-btn-disabled-color: var(--blatt-ton);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--blatt-ton);
+  --bs-btn-focus-shadow-rgb: var(--blatt-rgb);
+
   /* 1. Hover abschalten: Wir geben ihm dieselben Farben wie dem normalen Knopf.
         Bootstrap liest seine Farben aus diesen Variablen (--bs-...). */
   --bs-btn-hover-color: var(--bs-btn-color);
@@ -29,7 +131,13 @@
 
 /* 3. :active gilt, solange man drückt. Hier gibt es keine Verzögerung,
       der Knopf wird also sofort dunkel. */
-.btn-outline-secondary:active {
+.btn-outline-blatt:active {
+  transition: none;
+}
+
+/* 4. Beim Wechsel des Blatts sollen die Farben sofort umspringen, nicht erst nach
+      einer Sekunde. JavaScript setzt diese Klasse nur für einen Augenblick. */
+.sofort .btn-outline-blatt {
   transition: none;
 }
 
@@ -65,6 +173,6 @@
 }
 
 /* Bestätigungsfenster: auf dem Handy fast volle Breite, höchstens 22rem */
-#loeschen-fenster {
+#fenster {
   width: min(90vw, 22rem);
 }

@@ -1,17 +1,20 @@
 // ==================================================================
-// app.js: Anmeldung und Liste der Läufe
+// app.js: Anmeldung, Blätter (Laufen, Schwimmen) und ihre Listen
 //
 // Aufbau dieser Datei:
 //   1. Verbindung   Zugang zu Supabase vorbereiten
-//   2. Umwandeln    Werte der Datenbank -> lesbarer Text
-//   3. Anzeigen     Vorlage kopieren, ausfüllen, in die Liste hängen
-//   4. Laden        Läufe aus Supabase holen
-//   5. Anmelden     das Anmeldeformular
-//   6. Bearbeiten   Sperre holen und freigeben
-//   7. Formular     einen Lauf erfassen oder ändern
-//   8. Wischen      nach rechts = ändern, nach links = löschen
-//   9. Live         automatisch aktualisieren, wenn sich in Calc etwas ändert
-//  10. Start        hier geht es los
+//   2. Blätter      was Laufen und Schwimmen voneinander unterscheidet
+//   3. Umwandeln    Werte der Datenbank -> lesbarer Text
+//   4. Anzeigen     Vorlage kopieren, ausfüllen, in die Liste hängen
+//   5. Laden        Einträge aus Supabase holen, Blatt wechseln
+//   6. Anmelden     das Anmeldeformular
+//   7. Bearbeiten   Sperre holen und freigeben
+//   8. Formular     einen Eintrag erfassen oder ändern
+//   9. Wischen      nach rechts = ändern, nach links = löschen
+//  10. Live         automatisch aktualisieren, wenn sich in Calc etwas ändert
+//  11. Start        hier geht es los
+//
+// "Eintrag" ist der Oberbegriff für eine Zeile der Liste: ein Lauf oder ein Schwumm.
 //
 // 'use strict' macht den Browser strenger: Ein vertippter Variablenname
 // gibt dann eine Fehlermeldung, statt still eine neue Variable anzulegen.
@@ -28,7 +31,66 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 
 // ------------------------------------------------------------------
-// 2. UMWANDELN
+// 2. BLÄTTER
+// Der ganze übrige Code funktioniert für alle Blätter gleich. Was verschieden ist,
+// steht nur hier. Ein neues Blatt braucht also vor allem einen neuen Eintrag.
+//
+//   name         steht oben als Titel
+//   tabelle      Name der Tabelle in der Datenbank
+//   spalten      diese Spalten holen wir
+//   einzahl      So heisst ein einzelner Eintrag. Daraus entstehen auch die Namen der
+//                Funktionen in der Datenbank, zum Beispiel app_schwumm_erfassen
+//   neu          Beschriftung des Knopfs unten
+//   wechselFrage Titel des Fensters, wenn man mit offenem Formular hierher wechselt
+//   vorschlaege  Felder im Formular, die beim Tippen Vorschläge zeigen
+//   ansicht      Funktion: Welche Werte stehen wo in der Liste?
+//                  titel      fett, links      endzeit    fett, rechts
+//                  zusatz     graue Zeile, nach Datum und Startzeit
+//                  bemerkung  letzte Zeile
+//   eintraege    die zuletzt geladenen Einträge. null = noch nie geladen
+// ------------------------------------------------------------------
+const BLAETTER = {
+  laufen: {
+    name: 'Laufen',
+    tabelle: 'laufen',
+    spalten: 'id, datum, strecke, startzeit, wetter, temp_c, zwischenzeit, dauer, sonstiges',
+    einzahl: 'Lauf',
+    neu: 'Neuer Lauf',
+    wechselFrage: 'Zu den Läufen wechseln?',
+    vorschlaege: ['strecke', 'wetter'],
+    ansicht: (lauf) => ({
+      titel: lauf.strecke,
+      endzeit: lauf.dauer,
+      zusatz: [lauf.wetter, mitEinheit(lauf.temp_c, '°C')],
+      bemerkung: lauf.sonstiges,
+    }),
+    eintraege: null,
+  },
+
+  schwimmen: {
+    name: 'Schwimmen',
+    tabelle: 'schwimmen',
+    spalten: 'id, datum, startzeit, ort, distanz_m, zwischenzeit, endzeit, technik, kommentar',
+    einzahl: 'Schwumm',
+    neu: 'Neuer Schwumm',
+    wechselFrage: 'Zu den Schwümmen wechseln?',
+    vorschlaege: ['ort', 'technik'],
+    ansicht: (schwumm) => ({
+      titel: mitEinheit(schwumm.distanz_m, 'm'),
+      endzeit: schwumm.endzeit,
+      zusatz: [schwumm.ort, schwumm.technik],
+      bemerkung: schwumm.kommentar,
+    }),
+    eintraege: null,
+  },
+};
+
+// Das Blatt, das gerade angezeigt wird.
+let blatt = BLAETTER.laufen;
+
+
+// ------------------------------------------------------------------
+// 3. UMWANDELN
 // Jede Funktion nimmt einen Wert entgegen und gibt mit return Text zurück.
 // ------------------------------------------------------------------
 
@@ -65,76 +127,78 @@ function dauerText(dauer) {
   return dauer;
 }
 
+// (6, '°C') -> '6 °C'. Fehlt der Wert (null), bleibt es null.
+function mitEinheit(wert, einheit) {
+  return wert === null ? null : `${wert} ${einheit}`;
+}
+
 // Baut die graue Zeile: 'Do 24.12.2026 · 12:30 Uhr · Bedeckt · 6 °C · ...'
-function detailsText(lauf) {
-  // Das Datum ist immer vorhanden. Alles andere fügen wir nur an, wenn es
-  // nicht null ist. So gibt es bei Lücken keine leeren Stellen.
-  const teile = [datumText(lauf.datum)];
+// Datum, Startzeit und Zwischenzeit gibt es auf jedem Blatt. Was dazwischen steht,
+// kommt als Liste zusatz aus BLAETTER.
+function detailsText(eintrag, zusatz) {
+  // ? a : b bedeutet: a, wenn die Bedingung stimmt, sonst b.
+  // Die drei Punkte fügen die Werte aus zusatz einzeln ein.
+  const teile = [
+    datumText(eintrag.datum),
+    eintrag.startzeit === null ? null : `${eintrag.startzeit.slice(0, 5)} Uhr`,   // '12:30:00' -> '12:30'
+    ...zusatz,
+    eintrag.zwischenzeit === null ? null : `Zwischenzeit ${dauerText(eintrag.zwischenzeit)}`,
+  ];
 
-  // !== bedeutet "ist nicht gleich"
-  if (lauf.startzeit !== null) {
-    teile.push(`${lauf.startzeit.slice(0, 5)} Uhr`);   // '12:30:00' -> '12:30'
-  }
-  if (lauf.wetter !== null) {
-    teile.push(lauf.wetter);
-  }
-  if (lauf.temp_c !== null) {
-    teile.push(`${lauf.temp_c} °C`);
-  }
-  if (lauf.zwischenzeit !== null) {
-    teile.push(`Zwischenzeit ${dauerText(lauf.zwischenzeit)}`);
-  }
-
-  // join klebt alle Teile zu einem Text zusammen, mit ' · ' dazwischen.
-  return teile.join(' · ');
+  // filter behält nur, was nicht null ist. So gibt es bei Lücken keine leeren Stellen.
+  // join klebt den Rest zu einem Text zusammen, mit ' · ' dazwischen.
+  return teile.filter((teil) => teil !== null).join(' · ');
 }
 
 
 // ------------------------------------------------------------------
-// 3. ANZEIGEN
+// 4. ANZEIGEN
 // ------------------------------------------------------------------
 
 // document ist die ganze Seite. querySelector sucht darin ein Element,
 // mit denselben Auswahlregeln wie CSS: # steht für eine id.
 const liste = document.querySelector('#liste');
-const vorlage = document.querySelector('#vorlage-lauf');
+const vorlage = document.querySelector('#vorlage-eintrag');
 
-// Erzeugt aus einem Lauf das fertige <li>.
-function laufElement(lauf) {
+// Erzeugt aus einem Eintrag das fertige <li>.
+function eintragElement(eintrag) {
+  // Welche Werte stehen wo? Das weiss das Blatt selbst (siehe BLAETTER).
+  const ansicht = blatt.ansicht(eintrag);
+
   // Kopie der Vorlage. true = mit allem, was darin steckt.
   const kopie = vorlage.content.cloneNode(true);
 
-  // Die id am <li> merken, damit wir beim Wischen wissen, welcher Lauf es ist.
+  // Die id am <li> merken, damit wir beim Wischen wissen, welcher Eintrag es ist.
   // Im HTML wird daraus data-id="...".
-  kopie.querySelector('li').dataset.id = lauf.id;
+  kopie.querySelector('li').dataset.id = eintrag.id;
 
   // [data-feld="..."] sucht das Element mit diesem Attribut, nur in der Kopie.
   // textContent setzt reinen Text. Zeichen wie < werden dabei nie als HTML gelesen.
   // a ?? b bedeutet: nimm a, ausser a ist null, dann nimm b.
-  kopie.querySelector('[data-feld="strecke"]').textContent = lauf.strecke ?? '-';
-  kopie.querySelector('[data-feld="details"]').textContent = detailsText(lauf);
+  kopie.querySelector('[data-feld="titel"]').textContent = ansicht.titel ?? '-';
+  kopie.querySelector('[data-feld="details"]').textContent = detailsText(eintrag, ansicht.zusatz);
 
   // Endzeit: fehlt sie, wird ein Bindestrich eingesetzt
-  kopie.querySelector('[data-feld="dauer"]').textContent = dauerText(lauf.dauer);
+  kopie.querySelector('[data-feld="endzeit"]').textContent = dauerText(ansicht.endzeit);
 
   // Bemerkung: fehlt sie, entfernen wir die ganze Zeile.
-  const sonstiges = kopie.querySelector('[data-feld="sonstiges"]');
-  if (lauf.sonstiges !== null) {
-    sonstiges.textContent = lauf.sonstiges;
+  const bemerkung = kopie.querySelector('[data-feld="bemerkung"]');
+  if (ansicht.bemerkung !== null) {
+    bemerkung.textContent = ansicht.bemerkung;
   } else {
-    sonstiges.remove();
+    bemerkung.remove();
   }
 
   return kopie;
 }
 
-// Zeigt alle Läufe an, in der Reihenfolge des Arrays.
-function listeZeigen(alleLaeufe) {
+// Zeigt alle Einträge an, in der Reihenfolge des Arrays.
+function listeZeigen(eintraege) {
   liste.replaceChildren();   // zuerst leeren, sonst stünde beim zweiten Mal alles doppelt da
 
-  // Die Schleife läuft einmal pro Lauf durch.
-  for (const lauf of alleLaeufe) {
-    liste.append(laufElement(lauf));
+  // Die Schleife läuft einmal pro Eintrag durch.
+  for (const eintrag of eintraege) {
+    liste.append(eintragElement(eintrag));
   }
 }
 
@@ -152,23 +216,98 @@ function melden(text, art = 'secondary') {
 // das ! davor kehrt den Wert um.
 function ansichtZeigen(angemeldet) {
   document.querySelector('#anmeldung').hidden = angemeldet;
-  document.querySelector('#bearbeiten').hidden = !angemeldet;
   liste.hidden = !angemeldet;
+  titel.disabled = !angemeldet;
+  bearbeitenKnopf.hidden = !angemeldet;
+  if (angemeldet) blattAnzeigen();
 }
+
+// --- Blattauswahl oben links ---
+
+const titel = document.querySelector('#titel');
+const blattMenue = document.querySelector('#blatt-menue');
+
+// Stellt Titel, Farben und Knöpfe auf das gewählte Blatt ein.
+function blattAnzeigen() {
+  titel.textContent = blatt.name;
+  titel.classList.add('dropdown-toggle');   // der kleine Pfeil
+  document.querySelector('#neu').textContent = blatt.neu;
+
+  // Farben: css/stil.css wählt sie anhand von <body data-blatt="...">.
+  // Die Klasse "sofort" schaltet die verzögerten Farbwechsel der Knöpfe kurz aus.
+  document.body.classList.add('sofort');
+  document.body.dataset.blatt = blatt.tabelle;
+  const hell = getComputedStyle(document.body).getPropertyValue('--blatt-hell');
+  getComputedStyle(bearbeitenKnopf).color;   // zwingt den Browser, die Farben jetzt zu setzen
+  document.body.classList.remove('sofort');
+
+  // Statusleiste des Handys in derselben Farbe
+  document.querySelector('meta[name="theme-color"]').content = hell.trim();
+
+  // In der Liste das aktuelle Blatt hervorheben. active ist eine Klasse von Bootstrap.
+  for (const knopf of blattMenue.children) {
+    knopf.classList.toggle('active', knopf.dataset.blatt === blatt.tabelle);
+  }
+}
+
+// Klappt die Auswahl auf (true) oder zu (false).
+function menueZeigen(offen) {
+  blattMenue.classList.toggle('show', offen);
+  titel.setAttribute('aria-expanded', offen);   // für Vorleseprogramme
+}
+
+// Tippen auf den Titel: aufklappen, oder zuklappen, wenn die Liste schon offen ist.
+titel.addEventListener('click', () => menueZeigen(!blattMenue.classList.contains('show')));
+
+// Tippen auf einen Eintrag der Liste: Blatt wechseln.
+blattMenue.addEventListener('click', async (ereignis) => {
+  menueZeigen(false);
+
+  const name = ereignis.target.dataset.blatt;
+  if (name === undefined) return;   // zwischen die Einträge getippt
+
+  const neuesBlatt = BLAETTER[name];
+  if (neuesBlatt === blatt) return;   // dieses Blatt ist schon offen
+
+  // Ist das Formular offen, zuerst nachfragen. Bei "Abbrechen" bleibt alles, wie es ist.
+  if (!formular.hidden) {
+    const ja = await nachfragen({
+      titel: neuesBlatt.wechselFrage,
+      text: geaenderterEintrag === null
+        ? 'Die bereits erfassten Felder gehen damit verloren.'
+        : 'Sämtliche Änderungen gehen damit verloren.',
+      knopf: 'Wechseln',
+    });
+    if (!ja) return;
+    formularZeigen(false);
+  }
+
+  blattWechseln(neuesBlatt);
+});
+
+// Tippen irgendwo sonst oder die Escape-Taste: zuklappen.
+document.addEventListener('pointerdown', (ereignis) => {
+  // closest sucht vom angetippten Element aus nach oben.
+  if (ereignis.target.closest('.dropdown') === null) menueZeigen(false);
+});
+document.addEventListener('keydown', (ereignis) => {
+  if (ereignis.key === 'Escape') menueZeigen(false);
+});
 
 
 // ------------------------------------------------------------------
-// 4. LADEN
+// 5. LADEN
 // Eine Antwort aus dem Internet braucht Zeit. await bedeutet: Hier warten, bis
 // sie da ist. Die Seite bleibt dabei bedienbar. await ist nur in Funktionen
 // erlaubt, vor denen async steht.
 // ------------------------------------------------------------------
 
 // Supabase liefert pro Anfrage standardmässig höchstens 1000 Zeilen und lässt
-// den Rest OHNE Fehlermeldung weg. Darum holen wir die Läufe in Portionen.
+// den Rest OHNE Fehlermeldung weg. Darum holen wir die Einträge in Portionen.
 const PORTION = 500;
 
-async function laeufeHolen() {
+// Holt alle Einträge eines Blatts, der neuste zuerst.
+async function eintraegeHolen(vonBlatt) {
   const alle = [];
 
   // while (true) wiederholt, bis return die Funktion beendet.
@@ -177,8 +316,8 @@ async function laeufeHolen() {
     //   SELECT id, datum, ... FROM laufen
     //   ORDER BY datum DESC, startzeit DESC NULLS LAST, id DESC
     const { data, error } = await db
-      .from('laufen')
-      .select('id, datum, strecke, startzeit, wetter, temp_c, zwischenzeit, dauer, sonstiges')
+      .from(vonBlatt.tabelle)
+      .select(vonBlatt.spalten)
       .order('datum', { ascending: false })
       .order('startzeit', { ascending: false, nullsFirst: false })
       .order('id', { ascending: false })
@@ -195,35 +334,74 @@ async function laeufeHolen() {
   }
 }
 
-// Holt die Läufe und zeigt sie an. Geht etwas schief, erscheint eine Meldung.
-// Die Antwort ist true (hat geklappt) oder false (Fehler).
-// Alle Läufe, wie sie zuletzt geladen wurden. Das Wischen schlägt hier nach.
-let geladeneLaeufe = [];
+// Übernimmt frisch geholte Einträge: merken und, falls das Blatt noch offen ist, anzeigen.
+function eintraegeUebernehmen(vonBlatt, eintraege) {
+  vonBlatt.eintraege = eintraege;
 
-// Übernimmt frisch geholte Läufe: merken, anzeigen, Vorschläge erneuern.
-function laeufeUebernehmen(laeufe) {
-  geladeneLaeufe = laeufe;
-  listeZeigen(laeufe);
-  vorschlaegeFuellen('strecke', laeufe);
-  vorschlaegeFuellen('wetter', laeufe);
+  // Während des Ladens kann man das Blatt gewechselt haben. Dann nur merken, sonst
+  // stünden plötzlich Läufe auf dem Blatt Schwimmen.
+  if (vonBlatt !== blatt) return;
+
+  listeZeigen(eintraege);
+  for (const spalte of vonBlatt.vorschlaege) {
+    vorschlaegeFuellen(spalte, eintraege);
+  }
 }
 
+// Holt die Einträge des aktuellen Blatts und zeigt sie an. Geht etwas schief,
+// erscheint eine Meldung. Die Antwort ist true (hat geklappt) oder false (Fehler).
 async function laden() {
-  // melden('Läufe werden geladen ...');
+  const vonBlatt = blatt;   // merken, für welches Blatt wir laden
   try {
-    const laeufe = await laeufeHolen();
-    laeufeUebernehmen(laeufe);
+    const eintraege = await eintraegeHolen(vonBlatt);
+    eintraegeUebernehmen(vonBlatt, eintraege);
+    if (vonBlatt !== blatt) return true;
 
-    if (laeufe.length === 0) {
+    if (eintraege.length === 0) {
       // Der Zeilenschutz meldet keinen Fehler, er liefert einfach nichts.
-      melden('Keine Läufe erhalten. Wurde 01_lesen.sql mit deiner E-Mail ausgeführt?', 'secondary');
+      melden('Keine Einträge erhalten. Wurden die Dateien im Ordner sql ausgeführt?');
     } else {
       melden('');
     }
     return true;
   } catch (fehler) {
-    melden(fehlerText(fehler), 'secondary');
+    if (vonBlatt === blatt) melden(fehlerText(fehler));
     return false;
+  }
+}
+
+// Wechselt zu einem anderen Blatt.
+async function blattWechseln(neuesBlatt) {
+  if (neuesBlatt === blatt) return;
+
+  blatt = neuesBlatt;
+  blattMerken();
+  melden('');
+  blattAnzeigen();
+
+  // War das Blatt schon einmal offen, zeigen wir sofort die bekannten Einträge.
+  // ?? [] : sonst eine leere Liste. Danach laden wir in jedem Fall neu.
+  listeZeigen(blatt.eintraege ?? []);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  await laden();
+}
+
+// Merkt sich das Blatt im Browser, damit die App beim nächsten Start dort weitermacht.
+// try/catch: Manche Browser verbieten das Speichern. Dann geht es eben ohne.
+function blattMerken() {
+  try {
+    localStorage.setItem('joxcel-blatt', blatt.tabelle);
+  } catch (fehler) {
+    console.warn('Blatt nicht gemerkt:', fehler);
+  }
+}
+
+// Holt das gemerkte Blatt. Gibt es keines, bleibt es bei Laufen.
+function gemerktesBlattHolen() {
+  try {
+    blatt = BLAETTER[localStorage.getItem('joxcel-blatt')] ?? BLAETTER.laufen;
+  } catch (fehler) {
+    console.warn('Gemerktes Blatt nicht lesbar:', fehler);
   }
 }
 
@@ -243,8 +421,8 @@ function fehlerText(fehler) {
   if (fehler.code === 'JX001') {   // unser eigener Code aus 03_erfassen.sql
     return 'Die Sperre gehört nicht mehr der App. Es wurde nichts gespeichert.';
   }
-  if (fehler.code === 'JX002') {   // aus 04_aendern_loeschen.sql
-    return 'Diesen Lauf gibt es in der Datenbank nicht mehr. Es wurde nichts gespeichert.';
+  if (fehler.code === 'JX002') {   // ebenso, aus 04_aendern_loeschen.sql
+    return 'Diesen Eintrag gibt es in der Datenbank nicht mehr. Es wurde nichts gespeichert.';
   }
   if (fehler.message.includes('fetch')) {   // fetch = Anfrage ins Internet
     return 'Keine Verbindung zu Supabase. Bitte Internet und die Adresse in konfig.js prüfen.';
@@ -254,7 +432,7 @@ function fehlerText(fehler) {
 
 
 // ------------------------------------------------------------------
-// 5. ANMELDEN
+// 6. ANMELDEN
 // addEventListener bedeutet: Wenn das passiert, führe diese Funktion aus.
 // ------------------------------------------------------------------
 document.querySelector('#anmeldung').addEventListener('submit', async (ereignis) => {
@@ -288,7 +466,7 @@ document.querySelector('#anmeldung').addEventListener('submit', async (ereignis)
 
 
 // ------------------------------------------------------------------
-// 6. BEARBEITEN
+// 7. BEARBEITEN
 // Calc und App teilen sich eine Sperre: die Tabelle sperre mit einer einzigen
 // Zeile. Nur wer dort eingetragen ist, darf ändern. Calc trägt sich als 'pc' ein,
 // die App als 'android'. Nach 2 Stunden gilt eine Sperre als abgelaufen.
@@ -302,7 +480,8 @@ let inBearbeitung = false;
 
 const bearbeitenKnopf = document.querySelector('#bearbeiten');
 
-// Setzt den Zustand und passt die Beschriftung an.
+// Setzt den Zustand und passt an, was davon abhängt. Die Bearbeitung gilt für alle
+// Blätter gemeinsam, wie in Calc.
 // bedingung ? a : b bedeutet: a, wenn die Bedingung stimmt, sonst b.
 function bearbeitungSetzen(aktiv) {
   inBearbeitung = aktiv;
@@ -327,7 +506,7 @@ async function sperreHolen() {
     // new Date rechnet die Zeit des Servers in unsere Ortszeit um.
     const seit = new Date(data.seit).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
     const wer = data.von === 'pc' ? 'Calc am PC' : data.von;
-    melden(`Gesperrt: ${wer} bearbeitet die Läufe seit ${seit} Uhr.`);
+    melden(`Gesperrt: ${wer} bearbeitet die Einträge seit ${seit} Uhr.`);
     return false;
   }
 
@@ -345,6 +524,12 @@ async function bearbeitungStarten() {
   if (!geladen) {
     await db.rpc('app_sperre_freigeben');
     return;
+  }
+
+  // Auch auf den anderen Blättern könnte Calc etwas geändert haben. Darum vergessen
+  // wir deren alte Einträge: Beim Wechseln erscheinen dann nur frisch geladene.
+  for (const anderes of Object.values(BLAETTER)) {
+    if (anderes !== blatt) anderes.eintraege = null;
   }
 
   bearbeitungSetzen(true);
@@ -376,15 +561,18 @@ bearbeitenKnopf.addEventListener('click', async () => {
 
 
 // ------------------------------------------------------------------
-// 7. FORMULAR
-// Neu:    "Neuer Lauf" -> leeres Formular -> "Speichern"
+// 8. FORMULAR
+// Neu:    "Neuer Lauf" oder "Neuer Schwumm" -> leeres Formular -> "Speichern"
 // Ändern: nach rechts wischen -> ausgefülltes Formular -> "Speichern"
-// Jeder Lauf wird sofort gespeichert, nicht erst beim Beenden der Bearbeitung.
+// Jeder Eintrag wird sofort gespeichert, nicht erst beim Beenden der Bearbeitung.
+//
+// Beide Blätter benutzen dasselbe Formular. Im HTML steht mit data-nur, welche Felder
+// nur zu einem Blatt gehören.
 // ------------------------------------------------------------------
-const laufFormular = document.querySelector('#lauf-formular');
+const formular = document.querySelector('#formular');
 
-// Der Lauf, der gerade geändert wird. null = es wird ein neuer erfasst.
-let geaenderterLauf = null;
+// Der Eintrag, der gerade geändert wird. null = es wird ein neuer erfasst.
+let geaenderterEintrag = null;
 
 // So weit war die Liste gescrollt, bevor das Formular aufging.
 let scrollStand = 0;
@@ -393,12 +581,13 @@ let scrollStand = 0;
 function formularZeigen(offen) {
   if (offen) scrollStand = window.scrollY;
 
-  laufFormular.hidden = !offen;
+  formular.hidden = !offen;
   liste.hidden = offen;
   document.querySelector('#neu-bereich').hidden = offen;
 
   // Solange das Formular offen ist, lässt sich die Bearbeitung nicht beenden.
   // Sonst wären halb ausgefüllte Angaben mit einem Tipp verloren.
+  // Das Blatt kann man wechseln, dann fragt die App aber zuerst nach (Abschnitt 4).
   bearbeitenKnopf.disabled = offen;
 
   // Formular: ganz nach oben. Liste: zurück an die Stelle von vorher.
@@ -473,19 +662,19 @@ function zeitFehler(text) {
   return '';
 }
 
-// --- Vorschläge beim Tippen (Strecke und Wetter) ---
+// --- Vorschläge beim Tippen (Strecke und Wetter, Ort und Technik) ---
 
 // Sammelt alle bisherigen Werte einer Spalte, jeden nur einmal, der häufigste zuerst.
-function haeufigsteWerte(spalte, alleLaeufe) {
+function haeufigsteWerte(spalte, alleEintraege) {
   // Eine Map ist eine Tabelle mit zwei Spalten, hier: Text -> Anzahl.
   const anzahl = new Map();
 
-  for (const lauf of alleLaeufe) {
+  for (const eintrag of alleEintraege) {
     // \s+ bedeutet "ein oder mehrere Leerzeichen". Wir machen daraus genau eines,
     // damit '5 km' und '5  km' als derselbe Eintrag zählen.
     // ?? '' : Fehlt der Wert (null), nehmen wir einen leeren Text.
-    const text = (lauf[spalte] ?? '').replace(/\s+/g, ' ').trim();
-    if (text === '') continue;   // continue = weiter mit dem nächsten Lauf
+    const text = (eintrag[spalte] ?? '').replace(/\s+/g, ' ').trim();
+    if (text === '') continue;   // continue = weiter mit dem nächsten Eintrag
 
     anzahl.set(text, (anzahl.get(text) ?? 0) + 1);
   }
@@ -498,8 +687,8 @@ function haeufigsteWerte(spalte, alleLaeufe) {
 }
 
 // Schreibt die Werte als <option> in die <datalist> im HTML.
-function vorschlaegeFuellen(spalte, alleLaeufe) {
-  const optionen = haeufigsteWerte(spalte, alleLaeufe).map((text) => {
+function vorschlaegeFuellen(spalte, alleEintraege) {
+  const optionen = haeufigsteWerte(spalte, alleEintraege).map((text) => {
     const option = document.createElement('option');
     option.value = text;
     return option;
@@ -528,6 +717,7 @@ function feldFehler(feld) {
   if (feld.validity.valid) return '';
   if (feld.id === 'datum') return 'Datum: Bitte ausfüllen';
   if (feld.id === 'temp_c') return 'Temperatur: Nur Ganzzahlen möglich';
+  if (feld.id === 'distanz_m') return 'Distanz: Nur Ganzzahlen möglich';
   return 'Ungültige Eingabe';   // zur Sicherheit, falls später Felder dazukommen
 }
 
@@ -537,7 +727,9 @@ function feldFehler(feld) {
 function eingabenPruefen() {
   // elements enthält alle Felder in der Reihenfolge, in der sie im HTML stehen.
   // So kommt der oberste Fehler immer zuerst.
-  for (const feld of laufFormular.elements) {
+  for (const feld of formular.elements) {
+    if (feld.disabled) continue;   // gehört zum anderen Blatt: überspringen
+
     const text = feldFehler(feld);
     if (text !== '') {
       fehlerFeld = feld;
@@ -559,7 +751,7 @@ function fehlerAufheben() {
 
 // Ein Ereignis in einem Feld steigt zum Formular auf. Darum genügt hier EIN
 // Aufpasser für alle Felder. target ist das Feld, in dem etwas geändert wurde.
-laufFormular.addEventListener('input', (ereignis) => {
+formular.addEventListener('input', (ereignis) => {
   if (ereignis.target === fehlerFeld) fehlerAufheben();
 });
 
@@ -621,56 +813,76 @@ function textOderNull(text) {
   return sauber === '' ? null : sauber;
 }
 
-// Macht aus dem Formular ein Objekt mit denselben Namen wie in der Tabelle laufen.
-function laufAusFormular() {
-  // FormData sammelt alle Felder ein. get('datum') liefert das Feld name="datum".
-  const werte = new FormData(laufFormular);
-
-  return {
-    datum: werte.get('datum'),
-    strecke: textOderNull(werte.get('strecke')),
-    startzeit: zeitOderNull(werte.get('startzeit')),
-    wetter: textOderNull(werte.get('wetter')),
-    temp_c: temperaturLesen(),
-    zwischenzeit: zeitOderNull(werte.get('zwischenzeit')),
-    dauer: zeitOderNull(werte.get('dauer')),
-    sonstiges: textOderNull(werte.get('sonstiges')),
-  };
+// Liest den Wert eines Felds so aus, wie ihn die Datenbank braucht.
+// Die Art des Felds im HTML entscheidet, wie das geht.
+function feldLesen(feld) {
+  if (feld.id === 'temp_c') return temperaturLesen();               // Sonderfall mit Vorzeichen
+  if (feld.matches('[data-ziffern]')) return zeitOderNull(feld.value);
+  if (feld.type === 'number') return feld.value === '' ? null : Number(feld.value);
+  return textOderNull(feld.value);                                  // Text und Datum
 }
 
-// --- Knöpfe ---
+// Das Gegenstück: Schreibt einen Wert aus der Datenbank ins Feld.
+function feldFuellen(feld, wert) {
+  if (feld.id === 'temp_c') {
+    // Vorzeichen in den Knopf, Zahl ohne Vorzeichen ins Feld. Math.abs macht aus -5 eine 5.
+    feld.value = wert === null ? '' : Math.abs(wert);
+    vorzeichenSetzen(wert < 0);
+  } else if (feld.id === 'startzeit') {
+    feld.value = (wert ?? '').slice(0, 5);   // '12:30:00' -> '12:30'
+  } else {
+    feld.value = wert ?? '';                 // ?? '' : null wird zu leerem Text
+  }
+}
 
-// Öffnet das Formular: leer für einen neuen Lauf (lauf = null), sonst ausgefüllt.
-function formularOeffnen(lauf) {
-  geaenderterLauf = lauf;
-  laufFormular.reset();                                   // alle Felder leeren
+// Gibt die Eingabefelder des aktuellen Blatts zurück. Knöpfe haben keinen name,
+// Felder des anderen Blatts sind disabled: Beides fällt weg.
+// [...x] macht aus x eine Liste, damit es filter gibt.
+function aktiveFelder() {
+  return [...formular.elements].filter((feld) => feld.name !== '' && !feld.disabled);
+}
+
+// Macht aus dem Formular ein Objekt mit denselben Namen wie in der Tabelle:
+// { datum: '2026-12-31', ort: 'Kanti Olten', distanz_m: 1000, ... }
+function eintragAusFormular() {
+  const eintrag = {};
+  for (const feld of aktiveFelder()) {
+    eintrag[feld.name] = feldLesen(feld);   // [feld.name] = der Name steht in der Variable
+  }
+  return eintrag;
+}
+
+// Zeigt nur die Felder des aktuellen Blatts.
+function felderAuswaehlen() {
+  for (const bereich of formular.querySelectorAll('[data-nur]')) {
+    const passt = bereich.dataset.nur === blatt.tabelle;
+    bereich.hidden = !passt;
+
+    // disabled: Das Feld zählt nicht mehr mit, weder beim Prüfen noch beim Speichern.
+    for (const feld of bereich.querySelectorAll('input, textarea')) {
+      feld.disabled = !passt;
+    }
+  }
+}
+
+// --- Öffnen, abbrechen, speichern ---
+
+// Öffnet das Formular: leer für einen neuen Eintrag (null), sonst ausgefüllt.
+function formularOeffnen(eintrag) {
+  geaenderterEintrag = eintrag;
+  felderAuswaehlen();
+  formular.reset();                                       // alle Felder leeren
+  vorzeichenSetzen(false);                                // Temperatur beginnt mit +
   fehlerAufheben();                                       // alten Fehler vergessen
 
-  if (lauf === null) {
-    vorzeichenSetzen(false);                              // Temperatur beginnt mit +
+  if (eintrag === null) {
     document.querySelector('#datum').value = heute();     // Vorschlag: heute
   } else {
-    formularFuellen(lauf);
+    for (const feld of aktiveFelder()) {
+      feldFuellen(feld, eintrag[feld.name]);
+    }
   }
   formularZeigen(true);
-}
-
-// Schreibt die Werte eines Laufs in die Felder. ?? '' : null wird zu leerem Text.
-function formularFuellen(lauf) {
-  // elements.datum ist das Feld mit name="datum"
-  const felder = laufFormular.elements;
-  felder.datum.value = lauf.datum;
-  felder.strecke.value = lauf.strecke ?? '';
-  felder.startzeit.value = (lauf.startzeit ?? '').slice(0, 5);   // '12:30:00' -> '12:30'
-  felder.wetter.value = lauf.wetter ?? '';
-  felder.zwischenzeit.value = lauf.zwischenzeit ?? '';
-  felder.dauer.value = lauf.dauer ?? '';
-  felder.sonstiges.value = lauf.sonstiges ?? '';
-
-  // Temperatur: Vorzeichen in den Knopf, Zahl ohne Vorzeichen ins Feld.
-  // Math.abs macht aus -5 eine 5.
-  felder.temp_c.value = lauf.temp_c === null ? '' : Math.abs(lauf.temp_c);
-  vorzeichenSetzen(lauf.temp_c < 0);
 }
 
 document.querySelector('#neu').addEventListener('click', () => formularOeffnen(null));
@@ -680,45 +892,60 @@ document.querySelector('#abbrechen').addEventListener('click', () => {
   formularZeigen(false);
 });
 
-// Speichert den Lauf. Die Antwort ist true (gespeichert) oder false.
-async function laufSpeichern() {
-  if (geaenderterLauf !== null) {
+// Ruft die passende Funktion in der Datenbank auf.
+//   aktion   'erfassen', 'aendern' oder 'loeschen'
+//   id       welcher Eintrag (beim Erfassen gibt es noch keine)
+//   werte    das Objekt aus dem Formular (beim Löschen braucht es keines)
+// Auf dem Blatt Schwimmen wird aus 'erfassen' also app_schwumm_erfassen.
+function dbAktion(aktion, { id, werte }) {
+  const wort = blatt.einzahl.toLowerCase();   // 'Schwumm' -> 'schwumm'
+
+  // Die Funktionen erwarten p_id und p_lauf oder p_schwumm.
+  // Was undefined ist, wird gar nicht erst mitgeschickt.
+  return db.rpc(`app_${wort}_${aktion}`, { p_id: id, [`p_${wort}`]: werte });
+}
+
+// Speichert das Formular. Die Antwort ist true (gespeichert) oder false.
+async function eintragSpeichern() {
+  const werte = eintragAusFormular();
+
+  if (geaenderterEintrag !== null) {
     // Ändern: Hier holen wir die Sperre NICHT neu. Ist sie verloren gegangen, hat
-    // Calc den Lauf vielleicht inzwischen geändert, und wir würden das überschreiben.
+    // Calc den Eintrag vielleicht inzwischen geändert, und wir würden das überschreiben.
     // Die Datenbank lehnt dann ab (JX001).
-    const { error } = await db.rpc('app_lauf_aendern', {
-      p_id: geaenderterLauf.id,
-      p_lauf: laufAusFormular(),
-    });
+    const { error } = await dbAktion('aendern', { id: geaenderterEintrag.id, werte: werte });
     if (error) melden(fehlerText(error));
     return !error;
   }
 
-  // Neuer Lauf:
+  // Neuer Eintrag:
   // Sperre bestätigen. Lag das Handy lange herum, könnte sie abgelaufen sein.
   const bekommen = await sperreHolen();
   if (!bekommen) return false;
 
-  const { error } = await db.rpc('app_lauf_erfassen', { p_lauf: laufAusFormular() });
+  const { error } = await dbAktion('erfassen', { werte: werte });
   if (!error) return true;
 
   let text = fehlerText(error);
   if (error.message.includes('fetch')) {
     // Die Verbindung kann auch NACH dem Speichern abgebrochen sein.
-    text += ' Der Lauf könnte trotzdem gespeichert sein: Bitte zuerst in der Liste nachsehen.';
+    text += ` Der ${blatt.einzahl} könnte trotzdem gespeichert sein: Bitte zuerst in der Liste nachsehen.`;
   }
   melden(text);
   return false;
 }
 
-laufFormular.addEventListener('submit', async (ereignis) => {
+formular.addEventListener('submit', async (ereignis) => {
   ereignis.preventDefault();
 
   if (!eingabenPruefen()) return;
 
-  speichernKnopf.disabled = true;   // sonst gäbe ein doppelter Tipp zwei gleiche Läufe
-  const gespeichert = await laufSpeichern();
+  speichernKnopf.disabled = true;   // sonst gäbe ein doppelter Tipp zwei gleiche Einträge
+  titel.disabled = true;            // während des Speicherns das Blatt nicht wechseln
+  menueZeigen(false);
+  const gespeichert = await eintragSpeichern();
   speichernKnopf.disabled = false;
+  titel.disabled = false;
 
   if (!gespeichert) {
     // Das Formular bleibt offen und ausgefüllt. Wir scrollen zur Meldung.
@@ -727,7 +954,7 @@ laufFormular.addEventListener('submit', async (ereignis) => {
   }
 
   formularZeigen(false);
-  const geladen = await laden();   // neu laden, damit der Lauf am richtigen Ort steht
+  const geladen = await laden();   // neu laden, damit der Eintrag am richtigen Ort steht
   if (geladen) {
     //melden('Lauf gespeichert.');
     // setTimeout führt etwas später aus, hier nach 3000 Millisekunden. Steht dann
@@ -740,7 +967,7 @@ laufFormular.addEventListener('submit', async (ereignis) => {
 
 
 // ------------------------------------------------------------------
-// 8. WISCHEN
+// 9. WISCHEN
 // Nach rechts = ändern (Stift), nach links = löschen (Mülleimer).
 //
 // Ein Wisch besteht aus drei Ereignissen:
@@ -752,7 +979,7 @@ laufFormular.addEventListener('submit', async (ereignis) => {
 
 const SCHWELLE = 90;   // so viele Pixel muss man wischen, damit etwas passiert
 
-// Der graue Balken, einmal aus der Vorlage erzeugt.
+// Der farbige Balken, einmal aus der Vorlage erzeugt.
 const balken = document.querySelector('#wisch-balken').content.firstElementChild.cloneNode(true);
 
 // Die zwei Symbole darin: zuerst der Stift, zuletzt der Mülleimer.
@@ -796,7 +1023,7 @@ liste.addEventListener('pointermove', (ereignis) => {
     }
     wisch.aktiv = true;
     wisch.inhalt.classList.remove('gleiten');       // folgt dem Finger ohne Verzögerung
-    wisch.li.prepend(balken);                       // Balken hinter diesen Lauf legen
+    wisch.li.prepend(balken);                       // Balken hinter diesen Eintrag legen
     liste.setPointerCapture(ereignis.pointerId);    // auch ausserhalb der Liste weiter melden
   }
 
@@ -815,16 +1042,21 @@ liste.addEventListener('pointerup', async () => {
   wisch = null;
   if (fertig === null || !fertig.aktiv) return;   // nur ein Tipp, kein Wisch
 
-  // dataset.id ist Text, lauf.id eine Zahl. Number macht sie vergleichbar.
-  const lauf = geladeneLaeufe.find((einer) => einer.id === Number(fertig.li.dataset.id));
+  // dataset.id ist Text, einer.id eine Zahl. Number macht sie vergleichbar.
+  const eintrag = blatt.eintraege.find((einer) => einer.id === Number(fertig.li.dataset.id));
 
   if (fertig.weg > SCHWELLE) {
     zurueckgleiten(fertig.inhalt);
-    formularOeffnen(lauf);
+    formularOeffnen(eintrag);
   } else if (fertig.weg < -SCHWELLE) {
-    // Der Lauf bleibt verschoben, bis das Fenster beantwortet ist.
-    const ja = await loeschenBestaetigen(lauf);
-    if (ja) await laufLoeschen(lauf);
+    // Der Eintrag bleibt verschoben, bis das Fenster beantwortet ist.
+    const ansicht = blatt.ansicht(eintrag);
+    const ja = await nachfragen({
+      titel: `${blatt.einzahl} löschen?`,
+      text: `${datumText(eintrag.datum)} · ${ansicht.titel ?? '-'} · ${dauerText(ansicht.endzeit)}`,
+      knopf: 'Löschen',
+    });
+    if (ja) await eintragLoeschen(eintrag);
     zurueckgleiten(fertig.inhalt);
   } else {
     zurueckgleiten(fertig.inhalt);                 // zu wenig weit: nichts tun
@@ -842,11 +1074,17 @@ function zurueckgleiten(inhalt) {
   inhalt.style.transform = '';       // Verschiebung aufheben
 }
 
-// Öffnet das Fenster und wartet auf die Antwort: true = löschen.
-function loeschenBestaetigen(lauf) {
-  const fenster = document.querySelector('#loeschen-fenster');
-  document.querySelector('#loeschen-text').textContent =
-    `${datumText(lauf.datum)} · ${lauf.strecke ?? '-'} · ${dauerText(lauf.dauer)}`;
+// Öffnet das Fenster mit einer Frage und wartet auf die Antwort.
+// true = der rechte Knopf wurde gedrückt, false = abgebrochen.
+//   titel   fette Zeile
+//   text    graue Zeile darunter
+//   knopf   Beschriftung des rechten Knopfs, zum Beispiel "Löschen"
+// Im Innern heisst titel hier titelText, weil titel schon der Knopf oben links ist.
+function nachfragen({ titel: titelText, text, knopf }) {
+  const fenster = document.querySelector('#fenster');
+  document.querySelector('#fenster-titel').textContent = titelText;
+  document.querySelector('#fenster-text').textContent = text;
+  document.querySelector('#fenster-ja').textContent = knopf;
   fenster.returnValue = '';   // Antwort vom letzten Mal vergessen
   fenster.showModal();
 
@@ -858,8 +1096,8 @@ function loeschenBestaetigen(lauf) {
   });
 }
 
-async function laufLoeschen(lauf) {
-  const { error } = await db.rpc('app_lauf_loeschen', { p_id: lauf.id });
+async function eintragLoeschen(eintrag) {
+  const { error } = await dbAktion('loeschen', { id: eintrag.id });
   if (error) {
     melden(fehlerText(error));
     window.scrollTo(0, 0);   // zur Meldung scrollen
@@ -870,12 +1108,12 @@ async function laufLoeschen(lauf) {
 
 
 // ------------------------------------------------------------------
-// 9. LIVE
+// 10. LIVE
 // Speichert Calc etwas, meldet Supabase das der App, und sie lädt die Liste neu.
 // Dafür bleibt eine Verbindung offen (WebSocket). Das ist wie ein Telefongespräch,
 // in dem auch Supabase von sich aus etwas sagen kann. Eine normale Anfrage ist
 // dagegen wie ein Brief: Antwort gibt es nur, wenn die App zuerst schreibt.
-// Die Tabelle ist in sql/05_live.sql dafür freigegeben.
+// Die Tabellen sind dafür freigegeben in sql/05_live.sql und sql/07_schwimmen_lesen.sql.
 // ------------------------------------------------------------------
 
 // Lädt die Liste im Hintergrund neu. Anders als laden() zeigt diese Funktion keine
@@ -885,12 +1123,13 @@ async function stillAktualisieren() {
   // wenn die Liste überhaupt zu sehen ist.
   if (inBearbeitung || liste.hidden) return;
 
+  const vonBlatt = blatt;
   try {
-    const laeufe = await laeufeHolen();
+    const eintraege = await eintraegeHolen(vonBlatt);
     // Nochmals prüfen: Während des Wartens könnte die Bearbeitung begonnen haben.
     if (inBearbeitung) return;
-    laeufeUebernehmen(laeufe);
-    if (laeufe.length > 0) melden('');   // eine alte Meldung ist jetzt überholt
+    eintraegeUebernehmen(vonBlatt, eintraege);
+    if (vonBlatt === blatt && eintraege.length > 0) melden('');   // alte Meldung ist überholt
   } catch (fehler) {
     console.warn('Aktualisieren hat nicht geklappt:', fehler);
   }
@@ -906,19 +1145,22 @@ function aktualisierungPlanen() {
   wartezeit = setTimeout(stillAktualisieren, 500);         // neue starten (Millisekunden)
 }
 
-// Öffnet die Verbindung. Danach läuft alles von selbst.
+// Öffnet pro Blatt eine Leitung (channel). Danach läuft alles von selbst.
 function liveStarten() {
-  db.channel('laufen-live')                                // Name frei gewählt
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'laufen' },   // * = neu, geändert, gelöscht
-      aktualisierungPlanen,
-    )
-    .subscribe((zustand) => {
-      // SUBSCRIBED heisst "Verbindung steht". Das kommt auch nach einem Unterbruch.
-      // Was wir dazwischen verpasst haben, holen wir hier nach.
-      if (zustand === 'SUBSCRIBED') aktualisierungPlanen();
-    });
+  // Object.values macht aus BLAETTER eine Liste, damit die Schleife sie durchgehen kann.
+  for (const { tabelle } of Object.values(BLAETTER)) {
+    db.channel(`${tabelle}-live`)                    // Name frei gewählt
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: tabelle },   // * = neu, geändert, gelöscht
+        aktualisierungPlanen,
+      )
+      .subscribe((zustand) => {
+        // SUBSCRIBED heisst "Verbindung steht". Das kommt auch nach einem Unterbruch.
+        // Was wir dazwischen verpasst haben, holen wir hier nach.
+        if (zustand === 'SUBSCRIBED') aktualisierungPlanen();
+      });
+  }
 }
 
 // Android trennt die Verbindung, wenn die App eine Weile im Hintergrund ist. Darum
@@ -929,7 +1171,7 @@ document.addEventListener('visibilitychange', () => {
 
 
 // ------------------------------------------------------------------
-// 10. START
+// 11. START
 // Bis hierher wurde nur beschrieben, WIE etwas geht. Erst der Aufruf ganz unten tut es.
 // ------------------------------------------------------------------
 async function start() {
@@ -937,6 +1179,8 @@ async function start() {
     melden('Bitte zuerst Adresse und Schlüssel in js/konfig.js eintragen.', 'secondary');
     return;
   }
+
+  gemerktesBlattHolen();
 
   // Die Bibliothek merkt sich die Anmeldung im Browser. session ist null,
   // wenn niemand angemeldet ist.
