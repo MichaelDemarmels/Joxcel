@@ -1,9 +1,9 @@
 // ==================================================================
-// app.js: Anmeldung, Blätter (Laufen, Schwimmen) und ihre Listen
+// app.js: Anmeldung, Blätter (Laufen, Schwimmen, Kraftübungen) und ihre Listen
 //
 // Aufbau dieser Datei:
 //   1. Verbindung   Zugang zu Supabase vorbereiten
-//   2. Blätter      was Laufen und Schwimmen voneinander unterscheidet
+//   2. Blätter      was die Blätter voneinander unterscheidet
 //   3. Umwandeln    Werte der Datenbank -> lesbarer Text
 //   4. Anzeigen     Vorlage kopieren, ausfüllen, in die Liste hängen
 //   5. Laden        Einträge aus Supabase holen, Blatt wechseln
@@ -14,7 +14,7 @@
 //  10. Live         automatisch aktualisieren, wenn sich in Calc etwas ändert
 //  11. Start        hier geht es los
 //
-// "Eintrag" ist der Oberbegriff für eine Zeile der Liste: ein Lauf oder ein Schwumm.
+// "Eintrag" ist der Oberbegriff für eine Zeile der Liste: ein Lauf, ein Schwumm oder eine Kraftübung.
 //
 // 'use strict' macht den Browser strenger: Ein vertippter Variablenname
 // gibt dann eine Fehlermeldung, statt still eine neue Variable anzulegen.
@@ -38,8 +38,9 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 //   name         steht oben als Titel
 //   tabelle      Name der Tabelle in der Datenbank
 //   spalten      diese Spalten holen wir
-//   einzahl      So heisst ein einzelner Eintrag. Daraus entstehen auch die Namen der
-//                Funktionen in der Datenbank, zum Beispiel app_schwumm_erfassen
+//   einzahl      So heisst ein einzelner Eintrag
+//   dbName       dasselbe für die Namen der Funktionen in der Datenbank, also klein und
+//                ohne Umlaute. Aus 'schwumm' wird zum Beispiel app_schwumm_erfassen
 //   neu          Beschriftung des Knopfs unten
 //   wechselFrage Titel des Fensters, wenn man mit offenem Formular hierher wechselt
 //   vorschlaege  Felder im Formular, die beim Tippen Vorschläge zeigen
@@ -47,6 +48,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 //                  titel      fett, links      endzeit    fett, rechts
 //                  zusatz     graue Zeile, nach Datum und Startzeit
 //                  bemerkung  letzte Zeile
+//                Ein Blatt ohne Endzeit lässt endzeit einfach weg
 //   eintraege    die zuletzt geladenen Einträge. null = noch nie geladen
 // ------------------------------------------------------------------
 const BLAETTER = {
@@ -55,6 +57,7 @@ const BLAETTER = {
     tabelle: 'laufen',
     spalten: 'id, datum, strecke, startzeit, wetter, temp_c, zwischenzeit, dauer, sonstiges',
     einzahl: 'Lauf',
+    dbName: 'lauf',
     neu: 'Neuer Lauf',
     wechselFrage: 'Zu den Läufen wechseln?',
     vorschlaege: ['strecke', 'wetter'],
@@ -72,6 +75,7 @@ const BLAETTER = {
     tabelle: 'schwimmen',
     spalten: 'id, datum, startzeit, ort, distanz_m, zwischenzeit, endzeit, technik, kommentar',
     einzahl: 'Schwumm',
+    dbName: 'schwumm',
     neu: 'Neuer Schwumm',
     wechselFrage: 'Zu den Schwümmen wechseln?',
     vorschlaege: ['ort', 'technik'],
@@ -80,6 +84,23 @@ const BLAETTER = {
       endzeit: schwumm.endzeit,
       zusatz: [schwumm.ort, schwumm.technik],
       bemerkung: schwumm.kommentar,
+    }),
+    eintraege: null,
+  },
+
+  kraftuebungen: {
+    name: 'Kraftübungen',
+    tabelle: 'kraftuebungen',
+    spalten: 'id, datum, startzeit, uebungsroutine, kommentar',
+    einzahl: 'Kraftübung',
+    dbName: 'kraftuebung',
+    neu: 'Neue Kraftübung',
+    wechselFrage: 'Zu den Kraftübungen wechseln?',
+    vorschlaege: ['uebungsroutine'],
+    ansicht: (kraftuebung) => ({
+      titel: kraftuebung.uebungsroutine,
+      zusatz: [],
+      bemerkung: kraftuebung.kommentar,
     }),
     eintraege: null,
   },
@@ -133,8 +154,8 @@ function mitEinheit(wert, einheit) {
 }
 
 // Baut die graue Zeile: 'Do 24.12.2026 · 12:30 Uhr · Bedeckt · 6 °C · ...'
-// Datum, Startzeit und Zwischenzeit gibt es auf jedem Blatt. Was dazwischen steht,
-// kommt als Liste zusatz aus BLAETTER.
+// Datum und Startzeit gibt es auf jedem Blatt. Was danach steht, kommt als Liste zusatz
+// aus BLAETTER. Am Schluss folgt die Zwischenzeit.
 function detailsText(eintrag, zusatz) {
   // ? a : b bedeutet: a, wenn die Bedingung stimmt, sonst b.
   // Die drei Punkte fügen die Werte aus zusatz einzeln ein.
@@ -142,7 +163,9 @@ function detailsText(eintrag, zusatz) {
     datumText(eintrag.datum),
     eintrag.startzeit === null ? null : `${eintrag.startzeit.slice(0, 5)} Uhr`,   // '12:30:00' -> '12:30'
     ...zusatz,
-    eintrag.zwischenzeit === null ? null : `Zwischenzeit ${dauerText(eintrag.zwischenzeit)}`,
+    // == null (mit zwei =) trifft auf null zu und auch auf undefined. undefined heisst:
+    // Dieses Blatt hat gar keine Zwischenzeit (Kraftübungen).
+    eintrag.zwischenzeit == null ? null : `Zwischenzeit ${dauerText(eintrag.zwischenzeit)}`,
   ];
 
   // filter behält nur, was nicht null ist. So gibt es bei Lücken keine leeren Stellen.
@@ -178,8 +201,14 @@ function eintragElement(eintrag) {
   kopie.querySelector('[data-feld="titel"]').textContent = ansicht.titel ?? '-';
   kopie.querySelector('[data-feld="details"]').textContent = detailsText(eintrag, ansicht.zusatz);
 
-  // Endzeit: fehlt sie, wird ein Bindestrich eingesetzt
-  kopie.querySelector('[data-feld="endzeit"]').textContent = dauerText(ansicht.endzeit);
+  // Endzeit: Ist sie leer (null), steht ein Bindestrich da. Hat das Blatt gar keine
+  // Endzeit (undefined), entfernen wir die Stelle.
+  const endzeit = kopie.querySelector('[data-feld="endzeit"]');
+  if (ansicht.endzeit !== undefined) {
+    endzeit.textContent = dauerText(ansicht.endzeit);
+  } else {
+    endzeit.remove();
+  }
 
   // Bemerkung: fehlt sie, entfernen wir die ganze Zeile.
   const bemerkung = kopie.querySelector('[data-feld="bemerkung"]');
@@ -562,12 +591,12 @@ bearbeitenKnopf.addEventListener('click', async () => {
 
 // ------------------------------------------------------------------
 // 8. FORMULAR
-// Neu:    "Neuer Lauf" oder "Neuer Schwumm" -> leeres Formular -> "Speichern"
+// Neu:    "Neuer Lauf" (oder Schwumm, Kraftübung) -> leeres Formular -> "Speichern"
 // Ändern: nach rechts wischen -> ausgefülltes Formular -> "Speichern"
 // Jeder Eintrag wird sofort gespeichert, nicht erst beim Beenden der Bearbeitung.
 //
-// Beide Blätter benutzen dasselbe Formular. Im HTML steht mit data-nur, welche Felder
-// nur zu einem Blatt gehören.
+// Alle Blätter benutzen dasselbe Formular. Im HTML steht mit data-nur, welche Felder
+// nur zu bestimmten Blättern gehören.
 // ------------------------------------------------------------------
 const formular = document.querySelector('#formular');
 
@@ -662,7 +691,7 @@ function zeitFehler(text) {
   return '';
 }
 
-// --- Vorschläge beim Tippen (Strecke und Wetter, Ort und Technik) ---
+// --- Vorschläge beim Tippen (zum Beispiel Strecke, Ort oder Übungsroutine) ---
 
 // Sammelt alle bisherigen Werte einer Spalte, jeden nur einmal, der häufigste zuerst.
 function haeufigsteWerte(spalte, alleEintraege) {
@@ -728,7 +757,7 @@ function eingabenPruefen() {
   // elements enthält alle Felder in der Reihenfolge, in der sie im HTML stehen.
   // So kommt der oberste Fehler immer zuerst.
   for (const feld of formular.elements) {
-    if (feld.disabled) continue;   // gehört zum anderen Blatt: überspringen
+    if (feld.disabled) continue;   // gehört zu einem anderen Blatt: überspringen
 
     const text = feldFehler(feld);
     if (text !== '') {
@@ -836,7 +865,7 @@ function feldFuellen(feld, wert) {
 }
 
 // Gibt die Eingabefelder des aktuellen Blatts zurück. Knöpfe haben keinen name,
-// Felder des anderen Blatts sind disabled: Beides fällt weg.
+// Felder der anderen Blätter sind disabled: Beides fällt weg.
 // [...x] macht aus x eine Liste, damit es filter gibt.
 function aktiveFelder() {
   return [...formular.elements].filter((feld) => feld.name !== '' && !feld.disabled);
@@ -855,7 +884,8 @@ function eintragAusFormular() {
 // Zeigt nur die Felder des aktuellen Blatts.
 function felderAuswaehlen() {
   for (const bereich of formular.querySelectorAll('[data-nur]')) {
-    const passt = bereich.dataset.nur === blatt.tabelle;
+    // 'laufen schwimmen' -> ['laufen', 'schwimmen']. includes fragt: Ist es dabei?
+    const passt = bereich.dataset.nur.split(' ').includes(blatt.tabelle);
     bereich.hidden = !passt;
 
     // disabled: Das Feld zählt nicht mehr mit, weder beim Prüfen noch beim Speichern.
@@ -898,11 +928,9 @@ document.querySelector('#abbrechen').addEventListener('click', () => {
 //   werte    das Objekt aus dem Formular (beim Löschen braucht es keines)
 // Auf dem Blatt Schwimmen wird aus 'erfassen' also app_schwumm_erfassen.
 function dbAktion(aktion, { id, werte }) {
-  const wort = blatt.einzahl.toLowerCase();   // 'Schwumm' -> 'schwumm'
-
-  // Die Funktionen erwarten p_id und p_lauf oder p_schwumm.
+  // Die Funktionen erwarten p_id und p_lauf, p_schwumm oder p_kraftuebung.
   // Was undefined ist, wird gar nicht erst mitgeschickt.
-  return db.rpc(`app_${wort}_${aktion}`, { p_id: id, [`p_${wort}`]: werte });
+  return db.rpc(`app_${blatt.dbName}_${aktion}`, { p_id: id, [`p_${blatt.dbName}`]: werte });
 }
 
 // Speichert das Formular. Die Antwort ist true (gespeichert) oder false.
@@ -929,7 +957,7 @@ async function eintragSpeichern() {
   let text = fehlerText(error);
   if (error.message.includes('fetch')) {
     // Die Verbindung kann auch NACH dem Speichern abgebrochen sein.
-    text += ` Der ${blatt.einzahl} könnte trotzdem gespeichert sein: Bitte zuerst in der Liste nachsehen.`;
+    text += ' Der Eintrag könnte trotzdem gespeichert sein: Bitte zuerst in der Liste nachsehen.';
   }
   melden(text);
   return false;
@@ -1051,9 +1079,12 @@ liste.addEventListener('pointerup', async () => {
   } else if (fertig.weg < -SCHWELLE) {
     // Der Eintrag bleibt verschoben, bis das Fenster beantwortet ist.
     const ansicht = blatt.ansicht(eintrag);
+    const angaben = [datumText(eintrag.datum), ansicht.titel ?? '-'];
+    if (ansicht.endzeit !== undefined) angaben.push(dauerText(ansicht.endzeit));   // push = anhängen
+
     const ja = await nachfragen({
       titel: `${blatt.einzahl} löschen?`,
-      text: `${datumText(eintrag.datum)} · ${ansicht.titel ?? '-'} · ${dauerText(ansicht.endzeit)}`,
+      text: angaben.join(' · '),
       knopf: 'Löschen',
     });
     if (ja) await eintragLoeschen(eintrag);
@@ -1113,7 +1144,8 @@ async function eintragLoeschen(eintrag) {
 // Dafür bleibt eine Verbindung offen (WebSocket). Das ist wie ein Telefongespräch,
 // in dem auch Supabase von sich aus etwas sagen kann. Eine normale Anfrage ist
 // dagegen wie ein Brief: Antwort gibt es nur, wenn die App zuerst schreibt.
-// Die Tabellen sind dafür freigegeben in sql/05_live.sql und sql/07_schwimmen_lesen.sql.
+// Die Tabellen sind dafür freigegeben in 05_live.sql, 07_schwimmen_lesen.sql und
+// 09_kraftuebungen.sql (Ordner sql).
 // ------------------------------------------------------------------
 
 // Lädt die Liste im Hintergrund neu. Anders als laden() zeigt diese Funktion keine

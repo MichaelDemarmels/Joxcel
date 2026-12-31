@@ -74,6 +74,7 @@
         <div id="blatt-menue" class="dropdown-menu" data-bs-popper="static">
           <button type="button" class="dropdown-item" data-blatt="laufen">Laufen</button>
           <button type="button" class="dropdown-item" data-blatt="schwimmen">Schwimmen</button>
+          <button type="button" class="dropdown-item" data-blatt="kraftuebungen">Kraftübungen</button>
         </div>
       </div>
 
@@ -121,13 +122,14 @@
 
 
 
-    <!-- FORMULAR für einen Lauf oder einen Schwumm
+    <!-- FORMULAR für einen Lauf, einen Schwumm oder eine Kraftübung
          name="..." ist bei jedem Feld der Name der Spalte in der Datenbank.
          Darüber liest JavaScript die Werte aus.
 
-         data-nur="laufen" oder data-nur="schwimmen": Dieses Feld gehört nur zu einem
-         Blatt. JavaScript blendet die Felder des anderen Blatts aus (siehe
-         felderAuswaehlen in app.js). Felder ohne data-nur gibt es auf beiden.
+         data-nur="laufen": Dieses Feld gehört nur zum Blatt Laufen. Es können auch
+         mehrere Blätter dastehen, getrennt durch Leerzeichen. JavaScript blendet auf
+         den anderen Blättern das Feld aus (siehe felderAuswaehlen in app.js).
+         Felder ohne data-nur gibt es auf allen Blättern.
 
          Das Raster (Grid) von Bootstrap teilt jede Zeile in 12 Spalten:
          row     eine Rasterzeile; was nicht mehr Platz hat, rutscht auf die nächste
@@ -210,7 +212,13 @@
           <datalist id="vorschlaege-technik"></datalist>
         </div>
 
-        <div class="col-6">
+        <div class="col-12" data-nur="kraftuebungen">
+          <label for="uebungsroutine" class="form-label">Übungsroutine</label>
+          <input id="uebungsroutine" name="uebungsroutine" type="text" list="vorschlaege-uebungsroutine" autocomplete="off" class="form-control">
+          <datalist id="vorschlaege-uebungsroutine"></datalist>
+        </div>
+
+        <div class="col-6" data-nur="laufen schwimmen">
           <label for="zwischenzeit" class="form-label">Zwischenzeit</label>
           <input id="zwischenzeit" name="zwischenzeit" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
         </div>
@@ -233,7 +241,7 @@
           <input id="endzeit" name="endzeit" type="text" inputmode="numeric" placeholder="00:00:00" autocomplete="off" class="form-control" data-ziffern="6">
         </div>
 
-        <div class="col-12" data-nur="schwimmen">
+        <div class="col-12" data-nur="schwimmen kraftuebungen">
           <label for="kommentar" class="form-label">Kommentar</label>
           <textarea id="kommentar" name="kommentar" rows="2" class="form-control"></textarea>
         </div>
