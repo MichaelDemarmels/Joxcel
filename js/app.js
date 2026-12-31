@@ -7,12 +7,13 @@
 //   3. Umwandeln    Werte der Datenbank -> lesbarer Text
 //   4. Anzeigen     Vorlage kopieren, ausfüllen, in die Liste hängen
 //   5. Laden        Einträge aus Supabase holen, Blatt wechseln
-//   6. Anmelden     das Anmeldeformular
-//   7. Bearbeiten   Sperre holen und freigeben
-//   8. Formular     einen Eintrag erfassen oder ändern
-//   9. Wischen      nach rechts = ändern, nach links = löschen
-//  10. Live         automatisch aktualisieren, wenn sich in Calc etwas ändert
-//  11. Start        hier geht es los
+//   6. Startseite   Boxen für die Blätter, Zurück-Taste
+//   7. Anmelden     Anmeldeformular und Abmelden
+//   8. Bearbeiten   Sperre holen und freigeben
+//   9. Formular     einen Eintrag erfassen oder ändern
+//  10. Wischen      nach rechts = ändern, nach links = löschen
+//  11. Live         automatisch aktualisieren, wenn sich in Calc etwas ändert
+//  12. Start        hier geht es los
 //
 // "Eintrag" ist der Oberbegriff für eine Zeile der Liste: ein Lauf, ein Schwumm oder eine Kraftübung.
 //
@@ -153,6 +154,26 @@ function mitEinheit(wert, einheit) {
   return wert === null ? null : `${wert} ${einheit}`;
 }
 
+// Verhindert Zeilenumbrüche zwischen Zahl und Einheit, zum Beispiel bei '6 °C'.
+// Dafür ersetzen wir das Leerzeichen durch ein "geschütztes": Es sieht gleich aus, aber
+// der Browser bricht dort nie um. In JavaScript schreibt man es \u00a0.
+//
+// Das gilt nur für die Anzeige, in der Datenbank bleibt alles unverändert. Weil auch
+// deine eigenen Texte hier durchlaufen, klappt es ebenso bei '5 km' in einer Bemerkung.
+//
+// Das Suchmuster, Stück für Stück:
+//   (?<=\d)         davor steht eine Ziffer
+//    +              ein oder mehrere Leerzeichen, nur sie werden ersetzt
+//   (?=(...))       danach folgt eine dieser Einheiten
+//   (?!\p{L})       ... und dann kein weiterer Buchstabe: '2 m' ja, '2 mit' nein
+//   gu              g = alle Treffer, nicht nur den ersten; u braucht es für \p{L}
+// Fehlt dir eine Einheit, ergänze sie in der Liste, getrennt durch |.
+const VOR_EINHEIT = /(?<=\d) +(?=(°C|Uhr|km|hm|cm|m|kg|h|min|Min|Minuten?|s|sek|Sek|Sekunden?|Stunden?|mal|%)(?!\p{L}))/gu;
+
+function ohneUmbruch(text) {
+  return text.replace(VOR_EINHEIT, '\u00a0');
+}
+
 // Baut die graue Zeile: 'Do 24.12.2026 · 12:30 Uhr · Bedeckt · 6 °C · ...'
 // Datum und Startzeit gibt es auf jedem Blatt. Was danach steht, kommt als Liste zusatz
 // aus BLAETTER. Am Schluss folgt die Zwischenzeit.
@@ -165,7 +186,7 @@ function detailsText(eintrag, zusatz) {
     ...zusatz,
     // == null (mit zwei =) trifft auf null zu und auch auf undefined. undefined heisst:
     // Dieses Blatt hat gar keine Zwischenzeit (Kraftübungen).
-    eintrag.zwischenzeit == null ? null : `Zwischenzeit ${dauerText(eintrag.zwischenzeit)}`,
+    eintrag.zwischenzeit == null ? null : `Zwischenzeit\u00a0${dauerText(eintrag.zwischenzeit)}`,   // auch hier kein Umbruch
   ];
 
   // filter behält nur, was nicht null ist. So gibt es bei Lücken keine leeren Stellen.
@@ -198,8 +219,8 @@ function eintragElement(eintrag) {
   // [data-feld="..."] sucht das Element mit diesem Attribut, nur in der Kopie.
   // textContent setzt reinen Text. Zeichen wie < werden dabei nie als HTML gelesen.
   // a ?? b bedeutet: nimm a, ausser a ist null, dann nimm b.
-  kopie.querySelector('[data-feld="titel"]').textContent = ansicht.titel ?? '-';
-  kopie.querySelector('[data-feld="details"]').textContent = detailsText(eintrag, ansicht.zusatz);
+  kopie.querySelector('[data-feld="titel"]').textContent = ohneUmbruch(ansicht.titel ?? '-');
+  kopie.querySelector('[data-feld="details"]').textContent = ohneUmbruch(detailsText(eintrag, ansicht.zusatz));
 
   // Endzeit: Ist sie leer (null), steht ein Bindestrich da. Hat das Blatt gar keine
   // Endzeit (undefined), entfernen wir die Stelle.
@@ -213,7 +234,7 @@ function eintragElement(eintrag) {
   // Bemerkung: fehlt sie, entfernen wir die ganze Zeile.
   const bemerkung = kopie.querySelector('[data-feld="bemerkung"]');
   if (ansicht.bemerkung !== null) {
-    bemerkung.textContent = ansicht.bemerkung;
+    bemerkung.textContent = ohneUmbruch(ansicht.bemerkung);
   } else {
     bemerkung.remove();
   }
@@ -236,19 +257,9 @@ function listeZeigen(eintraege) {
 // 'secondary' = grau, 'danger' = rot. Ein leerer Text blendet die Meldung aus.
 function melden(text, art = 'secondary') {
   const meldung = document.querySelector('#meldung');
-  meldung.textContent = text;
+  meldung.textContent = ohneUmbruch(text);
   meldung.className = `alert alert-${art} m-3`;
   meldung.hidden = text === '';
-}
-
-// Schaltet zwischen den zwei Ansichten um. angemeldet ist true oder false,
-// das ! davor kehrt den Wert um.
-function ansichtZeigen(angemeldet) {
-  document.querySelector('#anmeldung').hidden = angemeldet;
-  liste.hidden = !angemeldet;
-  titel.disabled = !angemeldet;
-  bearbeitenKnopf.hidden = !angemeldet;
-  if (angemeldet) blattAnzeigen();
 }
 
 // --- Blattauswahl oben links ---
@@ -270,13 +281,17 @@ function blattAnzeigen() {
   getComputedStyle(bearbeitenKnopf).color;   // zwingt den Browser, die Farben jetzt zu setzen
   document.body.classList.remove('sofort');
 
-  // Statusleiste des Handys in derselben Farbe
-  document.querySelector('meta[name="theme-color"]').content = hell.trim();
+  statusleisteFaerben(hell.trim());
 
   // In der Liste das aktuelle Blatt hervorheben. active ist eine Klasse von Bootstrap.
   for (const knopf of blattMenue.children) {
     knopf.classList.toggle('active', knopf.dataset.blatt === blatt.tabelle);
   }
+}
+
+// Gibt der Statusleiste des Handys (ganz oben, mit Uhr und Akku) eine Farbe.
+function statusleisteFaerben(farbe) {
+  document.querySelector('meta[name="theme-color"]').content = farbe;
 }
 
 // Klappt die Auswahl auf (true) oder zu (false).
@@ -292,27 +307,37 @@ titel.addEventListener('click', () => menueZeigen(!blattMenue.classList.contains
 blattMenue.addEventListener('click', async (ereignis) => {
   menueZeigen(false);
 
+  // "Startseite" macht dasselbe wie die Zurück-Taste, siehe Abschnitt 6.
+  if (ereignis.target.id === 'zur-startseite') {
+    history.back();
+    return;
+  }
+
   const name = ereignis.target.dataset.blatt;
   if (name === undefined) return;   // zwischen die Einträge getippt
 
   const neuesBlatt = BLAETTER[name];
   if (neuesBlatt === blatt) return;   // dieses Blatt ist schon offen
 
-  // Ist das Formular offen, zuerst nachfragen. Bei "Abbrechen" bleibt alles, wie es ist.
-  if (!formular.hidden) {
-    const ja = await nachfragen({
-      titel: neuesBlatt.wechselFrage,
-      text: geaenderterEintrag === null
-        ? 'Die bereits erfassten Felder gehen damit verloren.'
-        : 'Sämtliche Änderungen gehen damit verloren.',
-      knopf: 'Wechseln',
-    });
-    if (!ja) return;
-    formularZeigen(false);
-  }
-
-  blattWechseln(neuesBlatt);
+  const verlassen = await formularVerlassen(neuesBlatt.wechselFrage);
+  if (verlassen) blattOeffnen(neuesBlatt);
 });
+
+// Fragt nach, falls das Formular offen ist, und schliesst es dann. Die Antwort ist
+// true (es darf gewechselt werden) oder false (abgebrochen, alles bleibt, wie es ist).
+async function formularVerlassen(frage) {
+  if (formular.hidden) return true;   // kein Formular offen, nichts geht verloren
+
+  const ja = await nachfragen({
+    titel: frage,
+    text: geaenderterEintrag === null
+      ? 'Die bereits erfassten Felder gehen damit verloren.'
+      : 'Sämtliche Änderungen gehen damit verloren.',
+    knopf: 'Wechseln',
+  });
+  if (ja) formularZeigen(false);
+  return ja;
+}
 
 // Tippen irgendwo sonst oder die Escape-Taste: zuklappen.
 document.addEventListener('pointerdown', (ereignis) => {
@@ -384,7 +409,7 @@ async function laden() {
   try {
     const eintraege = await eintraegeHolen(vonBlatt);
     eintraegeUebernehmen(vonBlatt, eintraege);
-    if (vonBlatt !== blatt) return true;
+    if (vonBlatt !== blatt || !startseite.hidden) return true;   // inzwischen woanders
 
     if (eintraege.length === 0) {
       // Der Zeilenschutz meldet keinen Fehler, er liefert einfach nichts.
@@ -394,19 +419,26 @@ async function laden() {
     }
     return true;
   } catch (fehler) {
-    if (vonBlatt === blatt) melden(fehlerText(fehler));
+    if (vonBlatt === blatt && startseite.hidden) melden(fehlerText(fehler));
     return false;
   }
 }
 
-// Wechselt zu einem anderen Blatt.
-async function blattWechseln(neuesBlatt) {
-  if (neuesBlatt === blatt) return;
+// Öffnet ein Blatt: von der Startseite aus, von einem anderen Blatt oder beim Start.
+async function blattOeffnen(neuesBlatt) {
+  // Im Verlauf des Browsers einen Schritt weitergehen (siehe Abschnitt 6). Von Blatt
+  // zu Blatt ist das nicht nötig: Die Zurück-Taste führt immer direkt zur Startseite.
+  if (history.state !== 'blatt') history.pushState('blatt', '');
 
   blatt = neuesBlatt;
   blattMerken();
   melden('');
   blattAnzeigen();
+
+  startseite.hidden = true;
+  kopf.hidden = false;
+  liste.hidden = false;
+  document.querySelector('#neu-bereich').hidden = !inBearbeitung;
 
   // War das Blatt schon einmal offen, zeigen wir sofort die bekannten Einträge.
   // ?? [] : sonst eine leere Liste. Danach laden wir in jedem Fall neu.
@@ -425,12 +457,13 @@ function blattMerken() {
   }
 }
 
-// Holt das gemerkte Blatt. Gibt es keines, bleibt es bei Laufen.
+// Holt das gemerkte Blatt. Gibt es keines, ist die Antwort null.
 function gemerktesBlattHolen() {
   try {
-    blatt = BLAETTER[localStorage.getItem('joxcel-blatt')] ?? BLAETTER.laufen;
+    return BLAETTER[localStorage.getItem('joxcel-blatt')] ?? null;
   } catch (fehler) {
     console.warn('Gemerktes Blatt nicht lesbar:', fehler);
+    return null;
   }
 }
 
@@ -461,7 +494,74 @@ function fehlerText(fehler) {
 
 
 // ------------------------------------------------------------------
-// 6. ANMELDEN
+// 6. STARTSEITE
+// Der Browser führt einen Verlauf der besuchten Seiten, und die Zurück-Taste geht darin
+// einen Schritt zurück. Unsere App besteht aber nur aus EINER Seite. Damit die
+// Zurück-Taste trotzdem funktioniert, tragen wir die Schritte selbst ein:
+//
+//   'start'  ->  'blatt'
+//
+//   history.replaceState   den aktuellen Schritt beschriften
+//   history.pushState      einen neuen Schritt anhängen
+//   history.back           einen Schritt zurück, gleich wie die Zurück-Taste
+//   popstate               dieses Ereignis meldet: Es wurde zurückgegangen
+// ------------------------------------------------------------------
+const startseite = document.querySelector('#startseite');
+const kopf = document.querySelector('#kopf');
+
+function startseiteZeigen() {
+  kopf.hidden = true;
+  liste.hidden = true;
+  document.querySelector('#neu-bereich').hidden = true;
+  startseite.hidden = false;
+  melden('');
+
+  // Ohne Blatt am <body> gelten die grauen Farben aus css/stil.css.
+  delete document.body.dataset.blatt;
+  statusleisteFaerben('#ffffff');   // Weiss, wie der Hintergrund
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+// Tippen auf eine Box. closest, weil man auch das Symbol darin treffen kann.
+document.querySelector('#start-boxen').addEventListener('click', (ereignis) => {
+  const box = ereignis.target.closest('.start-box');
+  if (box !== null) blattOeffnen(BLAETTER[box.dataset.blatt]);
+});
+
+// Zurück-Taste oder "Startseite" in der Auswahl.
+window.addEventListener('popstate', async () => {
+  // Nicht angemeldet: Es gibt nichts zu wechseln.
+  if (!document.querySelector('#anmeldung').hidden) return;
+
+  // Am PC gibt es auch eine Vorwärts-Taste. Sie führt wieder zum Blatt.
+  if (history.state === 'blatt') {
+    if (!startseite.hidden) blattOeffnen(blatt);
+    return;
+  }
+
+  // Der Browser ist jetzt schon einen Schritt zurück. In zwei Fällen bleiben wir aber
+  // vorerst auf dem Blatt und hängen den Schritt darum wieder an:
+  const fenster = document.querySelector('#fenster');
+  if (fenster.open || titel.disabled) {
+    // Eine Frage ist offen (dann schliessen wir sie) oder es wird gerade gespeichert.
+    history.pushState('blatt', '');
+    if (fenster.open) fenster.close();
+    return;
+  }
+  if (!formular.hidden) {
+    // Das Formular ist offen: nachfragen, und bei Ja nochmals zurückgehen.
+    history.pushState('blatt', '');
+    const verlassen = await formularVerlassen('Zur Startseite wechseln?');
+    if (verlassen) history.back();
+    return;
+  }
+
+  startseiteZeigen();
+});
+
+
+// ------------------------------------------------------------------
+// 7. ANMELDEN
 // addEventListener bedeutet: Wenn das passiert, führe diese Funktion aus.
 // ------------------------------------------------------------------
 document.querySelector('#anmeldung').addEventListener('submit', async (ereignis) => {
@@ -488,14 +588,78 @@ document.querySelector('#anmeldung').addEventListener('submit', async (ereignis)
   }
 
   passwort.value = '';   // das Passwort nicht im Feld stehen lassen
-  ansichtZeigen(true);
-  await laden();
-  liveStarten();
+  melden('');
+  await nachAnmeldung();
 });
+
+// Zeigt das Anmeldeformular, mit grauer Kopfzeile und ohne Auswahl.
+function anmeldungZeigen() {
+  document.querySelector('#anmeldung').hidden = false;
+  startseite.hidden = true;
+  statusleisteFaerben('#f8f9fa');
+
+  kopf.hidden = false;
+  titel.textContent = 'Joxcel';
+  titel.classList.remove('dropdown-toggle');
+  titel.disabled = true;
+  bearbeitenKnopf.hidden = true;
+}
+
+// Ab hier ist man angemeldet: das letzte Blatt öffnen. Gibt es noch keines, zum
+// Beispiel beim allerersten Mal, erscheint die Startseite.
+async function nachAnmeldung() {
+  document.querySelector('#anmeldung').hidden = true;
+  titel.disabled = false;
+  bearbeitenKnopf.hidden = false;
+
+  // Erster Schritt im Verlauf, damit die Zurück-Taste zur Startseite führt.
+  if (history.state === null) history.replaceState('start', '');
+
+  liveStarten();
+  const letztesBlatt = gemerktesBlattHolen();
+  if (letztesBlatt === null) {
+    startseiteZeigen();
+  } else {
+    await blattOeffnen(letztesBlatt);
+  }
+}
+
+const abmeldenKnopf = document.querySelector('#abmelden');
+
+abmeldenKnopf.addEventListener('click', async () => {
+  abmeldenKnopf.disabled = true;   // verhindert doppeltes Tippen
+  await abmelden();
+  abmeldenKnopf.disabled = false;
+});
+
+async function abmelden() {
+  // Läuft noch eine Bearbeitung, zuerst beenden. Sonst bliebe Calc gesperrt.
+  // Klappt das nicht, steht der Grund in der Meldung, und wir bleiben angemeldet.
+  if (inBearbeitung) {
+    await bearbeitungBeenden();
+    if (inBearbeitung) return;
+  }
+
+  // scope: 'local' meldet nur dieses Gerät ab, nicht auch deine anderen.
+  const { error } = await db.auth.signOut({ scope: 'local' });
+  if (error) {
+    melden(fehlerText(error));
+    return;
+  }
+
+  // Aufräumen: Verbindungen schliessen und die geladenen Einträge vergessen.
+  await db.removeAllChannels();
+  for (const einBlatt of Object.values(BLAETTER)) {
+    einBlatt.eintraege = null;
+  }
+  liste.replaceChildren();
+  melden('');
+  anmeldungZeigen();
+}
 
 
 // ------------------------------------------------------------------
-// 7. BEARBEITEN
+// 8. BEARBEITEN
 // Calc und App teilen sich eine Sperre: die Tabelle sperre mit einer einzigen
 // Zeile. Nur wer dort eingetragen ist, darf ändern. Calc trägt sich als 'pc' ein,
 // die App als 'android'. Nach 2 Stunden gilt eine Sperre als abgelaufen.
@@ -515,7 +679,7 @@ const bearbeitenKnopf = document.querySelector('#bearbeiten');
 function bearbeitungSetzen(aktiv) {
   inBearbeitung = aktiv;
   bearbeitenKnopf.textContent = aktiv ? 'Bearbeitung beenden' : 'Bearbeitung starten';
-  document.querySelector('#neu-bereich').hidden = !aktiv;
+  document.querySelector('#neu-bereich').hidden = !aktiv || !startseite.hidden;   // || bedeutet "oder"
   liste.classList.toggle('bearbeitbar', aktiv);   // Klasse setzen oder entfernen
 }
 
@@ -590,7 +754,7 @@ bearbeitenKnopf.addEventListener('click', async () => {
 
 
 // ------------------------------------------------------------------
-// 8. FORMULAR
+// 9. FORMULAR
 // Neu:    "Neuer Lauf" (oder Schwumm, Kraftübung) -> leeres Formular -> "Speichern"
 // Ändern: nach rechts wischen -> ausgefülltes Formular -> "Speichern"
 // Jeder Eintrag wird sofort gespeichert, nicht erst beim Beenden der Bearbeitung.
@@ -995,7 +1159,7 @@ formular.addEventListener('submit', async (ereignis) => {
 
 
 // ------------------------------------------------------------------
-// 9. WISCHEN
+// 10. WISCHEN
 // Nach rechts = ändern (Stift), nach links = löschen (Mülleimer).
 //
 // Ein Wisch besteht aus drei Ereignissen:
@@ -1114,7 +1278,7 @@ function zurueckgleiten(inhalt) {
 function nachfragen({ titel: titelText, text, knopf }) {
   const fenster = document.querySelector('#fenster');
   document.querySelector('#fenster-titel').textContent = titelText;
-  document.querySelector('#fenster-text').textContent = text;
+  document.querySelector('#fenster-text').textContent = ohneUmbruch(text);
   document.querySelector('#fenster-ja').textContent = knopf;
   fenster.returnValue = '';   // Antwort vom letzten Mal vergessen
   fenster.showModal();
@@ -1139,7 +1303,7 @@ async function eintragLoeschen(eintrag) {
 
 
 // ------------------------------------------------------------------
-// 10. LIVE
+// 11. LIVE
 // Speichert Calc etwas, meldet Supabase das der App, und sie lädt die Liste neu.
 // Dafür bleibt eine Verbindung offen (WebSocket). Das ist wie ein Telefongespräch,
 // in dem auch Supabase von sich aus etwas sagen kann. Eine normale Anfrage ist
@@ -1203,7 +1367,7 @@ document.addEventListener('visibilitychange', () => {
 
 
 // ------------------------------------------------------------------
-// 11. START
+// 12. START
 // Bis hierher wurde nur beschrieben, WIE etwas geht. Erst der Aufruf ganz unten tut es.
 // ------------------------------------------------------------------
 async function start() {
@@ -1212,23 +1376,25 @@ async function start() {
     return;
   }
 
-  gemerktesBlattHolen();
-
   // Die Bibliothek merkt sich die Anmeldung im Browser. session ist null,
   // wenn niemand angemeldet ist.
   const { data } = await db.auth.getSession();
-  const angemeldet = data.session !== null;
-
-  ansichtZeigen(angemeldet);
-  if (angemeldet) {
-    // Aufräumen: Wurde die App mitten in einer Bearbeitung geschlossen, ist unsere
-    // Sperre noch da und Calc wäre bis zu 2 Stunden blockiert. Darum geben wir sie
-    // beim Start frei. Eine Sperre von Calc rührt die Funktion nicht an.
-    // Klappt es nicht, ist das hier kein Problem, deshalb prüfen wir keinen Fehler.
-    await db.rpc('app_sperre_freigeben');
-    await laden();
-    liveStarten();
+  if (data.session === null) {
+    anmeldungZeigen();
+    return;
   }
+
+  // Aufräumen: Wurde die App mitten in einer Bearbeitung geschlossen, ist unsere
+  // Sperre noch da und Calc wäre bis zu 2 Stunden blockiert. Darum geben wir sie
+  // beim Start frei. Eine Sperre von Calc rührt die Funktion nicht an.
+  // Klappt es nicht, ist das hier kein Problem, deshalb prüfen wir keinen Fehler.
+  // Solange das läuft, ist der Knopf gesperrt. Sonst könnte man eine Bearbeitung
+  // starten, deren Sperre gleich wieder freigegeben wird.
+  bearbeitenKnopf.disabled = true;
+  const geoeffnet = nachAnmeldung();   // ohne await: Das Blatt lädt schon nebenher
+  await db.rpc('app_sperre_freigeben');
+  bearbeitenKnopf.disabled = false;
+  await geoeffnet;
 }
 
 start();

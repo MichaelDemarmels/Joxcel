@@ -17,27 +17,28 @@
 
    JavaScript schreibt den Namen des Blatts an den <body>, zum Beispiel
    <body data-blatt="laufen">. Dann gelten die Werte dieses Blatts, und alles,
-   was sie verwendet, wechselt die Farbe von selbst.
+   was sie verwendet, wechselt die Farbe von selbst. Auf der Startseite hat der <body>
+   kein Blatt und ist darum grau. Dort trägt jede Box (.start-box) ihr eigenes Blatt.
    ------------------------------------------------------------------ */
-body {                       /* vor der Anmeldung: Grau */
+body {                       /* Anmeldung und Startseite: Grau */
   --blatt-hell: var(--bs-tertiary-bg);
   --blatt-ton: var(--bs-secondary);
   --blatt-rand: var(--bs-border-color);
   --blatt-rgb: var(--bs-secondary-rgb);
 }
-body[data-blatt="laufen"] {      /* Grün: dreimal derselbe Farbton, verschieden hell */
+body[data-blatt="laufen"], .start-box[data-blatt="laufen"] {      /* Grün: dreimal derselbe Farbton, verschieden hell */
   --blatt-hell: #b4e0b4;
   --blatt-ton: #286928;
   --blatt-rand: #91cb91;
   --blatt-rgb: 40, 105, 40;        /* #286928 als Zahlen: Rot, Grün, Blau von 0 bis 255 */
 }
-body[data-blatt="schwimmen"] {   /* Blau: ebenso */
+body[data-blatt="schwimmen"], .start-box[data-blatt="schwimmen"] {   /* Blau: ebenso */
   --blatt-hell: #bdd7ee;
   --blatt-ton: #225e93;
   --blatt-rand: #9abede;
   --blatt-rgb: 34, 94, 147;        /* #225e93 als Zahlen: Rot, Grün, Blau von 0 bis 255 */
 }
-body[data-blatt="kraftuebungen"] {   /* Rot: ebenso */
+body[data-blatt="kraftuebungen"], .start-box[data-blatt="kraftuebungen"] {   /* Rot: ebenso */
   --blatt-hell: #f3c3c3;
   --blatt-ton: #a02e2e;
   --blatt-rand: #e0a3a3;
@@ -95,6 +96,24 @@ body[data-blatt="kraftuebungen"] {   /* Rot: ebenso */
 }
 #formular .form-control {
   border-color: var(--blatt-ton);
+}
+
+/* STARTSEITE: Schriftzug und Boxen */
+.logo {
+  font-size: 3.25rem;
+  color: var(--bs-gray-700);
+}
+.start-box {
+  --bs-btn-color: var(--blatt-ton);
+  --bs-btn-bg: var(--blatt-hell);
+  --bs-btn-border-color: var(--blatt-rand);
+  --bs-btn-hover-color: var(--blatt-ton);
+  --bs-btn-hover-bg: var(--blatt-hell);
+  --bs-btn-hover-border-color: var(--blatt-rand);
+  --bs-btn-active-color: var(--blatt-ton);
+  --bs-btn-active-bg: var(--blatt-rand);        /* beim Drücken etwas kräftiger */
+  --bs-btn-active-border-color: var(--blatt-rand);
+  --bs-btn-focus-shadow-rgb: var(--blatt-rgb);
 }
 
 /* Ausgewähltes Eingabefeld: Rand und Schimmer in der Farbe des Blatts */
